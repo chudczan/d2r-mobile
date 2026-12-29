@@ -62,7 +62,7 @@ final class DriverSetup {
                         Os.setenv("DM_DRIVER_DIRECTORY", which == 0 ? "" : directory.getAbsolutePath(), true);
                         Os.setenv("DM_DRIVER_LIBRARY", which == 0 ? "" : library, true);
                         android.util.Log.i("dm", "Selected driver: " + (which == 0 ? system : name));
-                        accepted = true; resume.run();
+                        chooseGraphicsProfile();
                     } catch (Exception error) { failure(error); }
                 }
             })
@@ -71,6 +71,38 @@ final class DriverSetup {
             .show();
         return false;
     }
+    private void chooseGraphicsProfile() {
+        showing = true;
+        String[] labels = {
+            text("Wydajność — 540p, skala 3D 60%", "Performance — 540p, 3D scale 60%"),
+            text("Zrównoważony — 720p, skala 3D 75%", "Balanced — 720p, 3D scale 75%"),
+            text("Jakość — 1080p, skala 3D 100%", "Quality — 1080p, 3D scale 100%")
+        };
+        int previous = activity.getPreferences(0).getInt("graphicsProfile", 0);
+        if (previous < 0 || previous >= labels.length) previous = 0;
+        new AlertDialog.Builder(activity)
+            .setTitle(text("Profil grafiki", "Graphics profile"))
+            .setSingleChoiceItems(labels, previous, (d, w) -> { })
+            .setPositiveButton(text("Uruchom", "Start"), (dialog, which) -> {
+                int profile = ((AlertDialog)dialog).getListView().getCheckedItemPosition();
+                String[] resolution = {"540", "720", "1080"};
+                String[] scale = {"0.60", "0.75", "1.00"};
+                if (profile < 0 || profile >= resolution.length) profile = 0;
+                try {
+                    // Set before loading libdm and before its first nativeSurface:
+                    // the first surface fixes the startup texture-size cap.
+                    Os.setenv("DM_ANDROID_RES", resolution[profile], true);
+                    Os.setenv("DM_3D_SCALE", scale[profile], true);
+                    activity.getPreferences(0).edit().putInt("graphicsProfile", profile).apply();
+                    android.util.Log.i("dm", "Graphics profile: short side=" + resolution[profile] + " 3D=" + scale[profile]);
+                    showing = false; accepted = true; resume.run();
+                } catch (Exception error) { showing = false; failure(error); }
+            })
+            .setNegativeButton(text("Wstecz", "Back"), (d, w) -> { showing = false; ready(); })
+            .setOnCancelListener(d -> { showing = false; ready(); })
+            .show();
+    }
+
     void picked(Uri uri) {
         if (uri == null) { ready(); return; }
         busy = true;

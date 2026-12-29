@@ -62,7 +62,7 @@ class AssetContract(unittest.TestCase):
     def test_hud_strings_available_in_all_languages(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp); strings.generate(root)
-            for folder in ('values', 'values-zh', 'values-pt'):
+            for folder in ('values', 'values-zh', 'values-pt', 'values-pl'):
                 text = (root / folder / 'strings.xml').read_text(encoding='utf-8')
                 # 资源名保留表里的大小写（代码里是 R.string.dmHudLife） | Resource names keep the table's case (the code uses R.string.dmHudLife)
                 for key in ('dmHudLife', 'dmHudMana', 'dmTcCancel', 'dmAndroidHudLevel'):
@@ -73,6 +73,9 @@ class AssetContract(unittest.TestCase):
             self.assertIn('>Vida: %d / %d<', pt)
             self.assertIn('>Mana: %d / %d<', pt)
             self.assertIn('>Nv. %d · %d%%<', pt)
+            pl = (root / 'values-pl' / 'strings.xml').read_text(encoding='utf-8')
+            self.assertIn('>Życie: %d / %d<', pl)
+            self.assertIn('>Poz. %d · %d%%<', pl)
 
 
 if __name__ == '__main__':

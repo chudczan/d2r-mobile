@@ -14,7 +14,7 @@ def prebuilt = project.findProperty('dmPrebuiltJni')
 // Startup text comes from the shared table; generated resources stay under build.
 def startupStrings = layout.buildDirectory.dir('generated/androidStrings')
 def generateStartupStrings = tasks.register('generateStartupStrings', Exec) {
-    inputs.files('../tools/gen_strings.py', '../../i18n/ui_text.tsv', '../../ios/tools/dm_i18n.py')
+    inputs.files('../tools/gen_strings.py', '../../i18n/ui_text.tsv', '../../i18n/ui_text_pl.json', '../../ios/tools/dm_i18n.py')
     outputs.dir(startupStrings)
     commandLine(project.findProperty('dmPython') ?: 'python3', '../tools/gen_strings.py', '--output', startupStrings.get().asFile)
 }

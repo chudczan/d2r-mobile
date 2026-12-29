@@ -19,10 +19,10 @@ def generate(output):
     rows = [r for r in table.rows() if r[0].startswith("dmAndroid") or r[0] in shared]
     # 葡语用 values-pt（系统 pt-BR / pt-PT 都会落到这一份；项目把 pt 统一映射到原版 ptBR）
     # Portuguese goes to values-pt (both pt-BR and pt-PT systems fall back to it; the project maps every pt to the original ptBR)
-    for folder, column in (("values", 2), ("values-zh", 1), ("values-pt", 5)):
+    for folder, column in (("values", 2), ("values-zh", 1), ("values-pt", 5), ("values-pl", 2)):
         lines = ['<?xml version="1.0" encoding="utf-8"?>', '<resources>']
         for row in rows:
-            value = escape(row[column]).replace("\\", "\\\\").replace("'", "\\'").replace('"', '\\"').replace("\n", "\\n")
+            value = escape(table.polish(row[0], row[column]) if folder == "values-pl" else row[column]).replace("\\", "\\\\").replace("'", "\\'").replace('"', '\\"').replace("\n", "\\n")
             # 多参数C格式由Java显式格式化，避免资源编译器误判非位置参数。
             # Java formats shared multi-argument C strings explicitly; skip Android's positional-format check.
             # dmShareLogFile 的两个 %@ 是 iOS 的占位符，DmActivity 按顺序换成版本与时间。

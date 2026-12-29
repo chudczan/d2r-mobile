@@ -31,6 +31,7 @@ int dm_lang_from_tag(const char *t) {
     char l[4] = { 0 }; int i = 0; while (i < 3 && t[i] && t[i] != '-' && t[i] != '_') { l[i] = (char)(t[i] | 0x20); i++; }
     static const char *const zh[] = { "zh", "yue", "wuu", "hak", "nan", "cmn", "gan", "hsn", "lzh" };
     for (unsigned k = 0; k < sizeof zh / sizeof *zh; k++) if (!strcmp(l, zh[k])) return 8;
+    if (!strcmp(l, "pl")) return 6;   // Original Polish text and voice.
     if (!strcmp(l, "ko")) return 5;   // koKR：韩国官方文字，配音在资源分块 11（hle_fs.c voice_for）
     if (!strcmp(l, "ru")) return 7;   // ruRU：俄罗斯官方文字，包里配音只有中英，语音按 voice_for 走英文 | ruRU: the official Russian text; the voice-over follows voice_for (Russian only when the resources carry it, otherwise English)
     if (!strcmp(l, "pt")) return 12;  // ptBR：原版只有巴西葡语，葡萄牙地区也用这一套 | ptBR: the original only ships Brazilian Portuguese, so Portugal also uses it
@@ -74,7 +75,11 @@ int dm_lang_index(void) {
 int dm_lang_zh(void) { int l = dm_lang_index(); return l == 8 || l == 9; }   // 繁体（zhTW）我们的字也用简中（繁体玩家读简体比读英文顺） | for Traditional Chinese (zhTW) our text also uses Simplified Chinese (Traditional Chinese players read Simplified more easily than English)
 int dm_lang_group(void) { return dm_lang_group_of(dm_lang_index()); }
 
-const char *dm_ui(const char *key) { return dm_ui_group(key, dm_lang_group()); }
+const char *dm_ui(const char *key) {
+    if (dm_lang_index() == 6) for (unsigned i = 0; i < sizeof k_dm_i18n / sizeof *k_dm_i18n; ++i)
+        if (!strcmp(k_dm_i18n[i].k, key)) return k_dm_i18n[i].pl;
+    return dm_ui_group(key, dm_lang_group());
+}
 int dm_lang_group_of(int l) { return l == 8 || l == 9 ? DM_LG_ZH : l == 2 ? DM_LG_ES : l == 10 ? DM_LG_MX : l == 7 ? DM_LG_RU : l == 5 ? DM_LG_KO : l == 12 ? DM_LG_PT : DM_LG_EN; }
 const char *dm_ui_group(const char *key, int group) {
     for (unsigned i = 0; i < sizeof k_dm_i18n / sizeof *k_dm_i18n; i++) if (!strcmp(k_dm_i18n[i].k, key)) {

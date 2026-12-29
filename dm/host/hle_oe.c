@@ -369,13 +369,14 @@ static void scale3d_tick(void) {
     if (!diag) { diag = 1; LOG("3D scale request: want=%.2f current=%.2f game_rev=%d renderer_offset=%#llx", want, cur, g_game_rev, (unsigned long long)DA(0x31e0848)); }
     uintptr_t renderer = *(uintptr_t *)(main->base + DA(0x31e0848));
     if (!renderer) { static int warned; if (!warned++) LOG("3D scale pending: game renderer is not ready"); return; }
-    uint32_t ow = *(uint32_t *)(renderer + 0xee88), oh = *(uint32_t *)(renderer + 0xee8c); if (!ow || !oh) return;
+    dm_renderer_layout layout = dm_renderer_layout_for_rev(g_game_rev);
+    uint32_t ow = *(uint32_t *)(renderer + layout.output_size), oh = *(uint32_t *)(renderer + layout.output_size + 4); if (!ow || !oh) return;
     { extern void mtl_rt_force_full(int) __attribute__((weak)); if (mtl_rt_force_full) mtl_rt_force_full(4); }   // 运行时外推：换比例前后几帧一律全画（主通道换尺寸那帧不能外推） | runtime extrapolation: the few frames before and after a scale change are all drawn in full (the frame where the main pass changes size cannot be extrapolated)
-    float *scale = (float *)(renderer + 0x66a4); dm_guest_write_prepare(scale, sizeof *scale); *scale = want;
+    float *scale = (float *)(renderer + layout.scale); dm_guest_write_prepare(scale, sizeof *scale); *scale = want;
     ((void (*)(uint32_t, uint32_t))(main->base + DA(0x8582f0)))(ow, oh);
     cur = want; atomic_store(&g_scale3d_cur, want);
-    LOG("3D 渲染比例 %.2f：3D 目标 %ux%u，输出 %ux%u（帧 %llu）", want, *(uint32_t *)(renderer + 0xee78), *(uint32_t *)(renderer + 0xee7c),
-        *(uint32_t *)(renderer + 0xee88), *(uint32_t *)(renderer + 0xee8c), (unsigned long long)dm_nvn_frame_count());
+    LOG("3D 渲染比例 %.2f：3D 目标 %ux%u，输出 %ux%u（帧 %llu）", want, *(uint32_t *)(renderer + layout.target_size), *(uint32_t *)(renderer + layout.target_size + 4),
+        *(uint32_t *)(renderer + layout.output_size), *(uint32_t *)(renderer + layout.output_size + 4), (unsigned long long)dm_nvn_frame_count());
 }
 HLE_FORCE("_ZN2nn2oe25TryPopNotificationMessageEPj", "系统通知队列；前端状态变化入队", unsigned, h_oe_TryPopMsg, uint32_t *msg) {
     scale3d_tick();

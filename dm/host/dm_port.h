@@ -10,3 +10,11 @@ uint64_t dm_ga(uint64_t off);          // 1.0.34 的主程序内偏移 → 当�
 #define DA(off) dm_ga((uint64_t)(off))
 // 物品控件类（虚表 1.0.34 main+0x20892f8）在 1.0.35 里 0x600 起的字段都后移 8 | the item widget class (vtable 1.0.34 main+0x20892f8) shifts fields from 0x600 on by 8 in 1.0.35
 #define DF_ITEMW(off) ((uint64_t)(off) + ((g_game_rev >= 35 && (off) >= 0x600) ? 8 : 0))
+
+// Renderer members are not covered by DA(), which translates module addresses.
+// Verified against each revision's render-target resize routine.
+typedef struct { uint32_t scale, target_size, output_size; } dm_renderer_layout;
+static inline dm_renderer_layout dm_renderer_layout_for_rev(int rev) {
+    if (rev == 35) return (dm_renderer_layout){0x66bc, 0xee98, 0xeea8};
+    return (dm_renderer_layout){0x66a4, 0xee78, 0xee88};
+}

@@ -150,12 +150,13 @@ ui={'ref':[W,H],'center_x':W/2,'slots':g['slots'],'inner':[g['IX0'],g['IY0'],g['
     'vital':{'left_x':g['LBC'][0],'right_x':g['RBC'][0],'baseline':g['YB']}}
 font_v=SRC.font('blizzardglobal-v5_81.ttf',30)
 import re, dm_i18n   # 生命 / 法力两行的字形：原有中文这一套 + 多语表 dmHudLife / dmHudMana 各语言列用到的字（英文 / 西语的 á é ñ 等；字形不全 v4text 会空着） | Glyphs for the life / mana rows: the existing Chinese set + characters used by each language column of the multilingual table dmHudLife / dmHudMana (English / Spanish á é ñ etc.; v4text leaves gaps where glyphs are missing)
-_vt={r[0]:r[1:] for r in dm_i18n.rows()}; _vc='生命法力:/ 0123456789'
+# Include the Polish sidecar in bitmap glyph coverage as well as the TSV languages.
+_vt={r[0]:(*r[1:], dm_i18n.polish(r[0], r[2])) for r in dm_i18n.rows()}; _vc='生命法力:/ 0123456789'
 _vc+=''.join(sorted({c for k in ('dmHudLife','dmHudMana') for c in dm_i18n.FMT.sub('',''.join(_vt[k]))}-set(_vc)))
 ui['vital']['glyphs']=glyphs('v',(235,235,235,255),font_v,_vc)
 # 等级行各语言不一样（en「Lv」/ es・pt「Nv.」/ ru「Ур.」/ ko「레벨」）：字形集合同样从表里取；字体缺的字形会空着
 # The level line differs per language (en "Lv" / es・pt "Nv." / ru "Ур." / ko "레벨"): take the glyph set from the table too; glyphs missing from the font are left empty
-_vlt={r[0]:r[1:] for r in dm_i18n.rows()}; _lvc='0123456789Lv·% .'
+_vlt=_vt; _lvc='0123456789Lv·% .'
 _lvc+=''.join(sorted({c for k in ('dmAndroidHudLevel',) for c in dm_i18n.FMT.sub('',''.join(_vlt[k]))}-set(_lvc)))
 ui['lv']['glyphs']=glyphs('lv',(205,185,140,255),font,_lvc)
 g['slot'].save(os.path.join(UI,'slot.png'))

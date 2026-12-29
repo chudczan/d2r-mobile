@@ -500,6 +500,9 @@ struct EpochState{std::deque<EpochQuery> q;uint64_t base=0,known_upto=0,summed_u
 uint64_t counter_epoch=0;std::map<uint64_t,EpochState> epochs;
 struct PendingReport {uint64_t addr,type,epoch;size_t count;const void *slot;VkQueryPool ts;uint32_t ts_index;uint64_t ts_value;bool ts_known;};
 std::vector<PendingReport> pending_reports;
+// Timestamp-less queues may batch host-clock reports until their slot retires.
+// gfx-host-report-sync=1 preserves the conservative path; A/B target hostreports.
+bool host_report_sync=false;uint64_t host_reports_deferred=0,host_reports_immediate=0;
 // Command-buffer SignalEvent (4 per frame in D2R) completes when the GPU reaches it. Completing all work at the signal stalls
 // the CPU on the GPU at every signal; marker file gfx-defer-events = '1' instead submits the work so far without waiting and
 // publishes the value when that submission's slot retires (as the Metal backend writes it from a completion handler).
@@ -840,7 +843,11 @@ void retire_slot(Slot &s){
      for(size_t i=0;i<s.query_refs.size();i++){auto e=epochs.find(s.query_refs[i].first);if(e==epochs.end())continue;uint64_t a=s.query_refs[i].second;
          if(a>=e->second.base && a<e->second.size()){auto &q=e->second.q[a-e->second.base];q.value=i<used?results[i]:0;q.known=true;}}
      s.query_refs.clear();for(auto &e:epochs)e.second.advance_known();}
-    for(auto &r:pending_reports)if(r.slot==&s && !r.ts_known){uint64_t v=0;if(vkGetQueryPoolResults(cfg.device,r.ts,r.ts_index,1,sizeof(v),&v,sizeof(v),VK_QUERY_RESULT_64_BIT)==VK_SUCCESS)r.ts_value=v;r.ts_known=true;}
+    for(auto &r:pending_reports)if(r.slot==&s && !r.ts_known){
+        // A null pool is a host-clock report: the signalled fence is its completion proof.
+        if(r.ts){uint64_t v=0;if(vkGetQueryPoolResults(cfg.device,r.ts,r.ts_index,1,sizeof(v),&v,sizeof(v),VK_QUERY_RESULT_64_BIT)==VK_SUCCESS)r.ts_value=v;}
+        r.ts_known=true;
+    }
     s.occlusion_used=0;s.timestamp_used=0;uint64_t c1=timing_clock();
     if(!resolving_pending){resolve_slot_writebacks(&s);resolve_known_reports();
         bool waiting=false;for(auto &r:pending_reports)if(r.slot==&s)waiting=true;if(!waiting)publish_completed(std::max(completed.load(),s.covers));}
@@ -1042,6 +1049,7 @@ void perf_frame(){
     if(uploads_prologue || uploads_inpass){xbg_logf("NVN PERF uploads window prologue=%llu inpass=%llu broke_pass=%llu",(unsigned long long)uploads_prologue,(unsigned long long)uploads_inpass,(unsigned long long)uploads_broke_pass);uploads_prologue=uploads_inpass=uploads_broke_pass=0;}
     if(shaders_reused || shader_reuse_mismatches){xbg_logf("NVN PERF shader_reuse window reused=%llu mismatches=%llu",(unsigned long long)shaders_reused,(unsigned long long)shader_reuse_mismatches);shaders_reused=shader_reuse_mismatches=0;}
     if(wb_skip){xbg_logf("NVN PERF wbskip ab=%d skipped=%.1f (%.2fMB)",int(ab_frame_on),wb_skipped/f,wb_skipped_bytes/1048576.0/f);wb_skipped=wb_skipped_bytes=0;}
+    if(!timestamp_bits){xbg_logf("NVN PERF hostreports ab=%d deferred=%llu immediate=%llu",int(ab_frame_on),(unsigned long long)host_reports_deferred,(unsigned long long)host_reports_immediate);host_reports_deferred=host_reports_immediate=0;}
     if(pipe_memo){xbg_logf("NVN PERF pipememo ab=%d hits=%.1f misses=%.1f",int(ab_frame_on),pipe_memo_hits/f,pipe_memo_misses/f);pipe_memo_hits=pipe_memo_misses=0;}
     {double gm=perf.gpu_samples?double(perf.gpu_ns)/1e6/f:-1.0,cm=double(perf.submit_cpu_ns)/1e6/f;perf_gpu_ms.store(gm);perf_cpu_ms.store(cm);}
     perf=Perf{};perf.window_start=now;perf_timed_frames=0;
@@ -1621,10 +1629,11 @@ void resolve_slot_writebacks(const void *slot){
 }
 void write_report(const PendingReport &r){
     uint64_t samples=0;auto e=epochs.find(r.epoch);if(e!=epochs.end()){e->second.advance_known();samples=e->second.prefix(r.count);}
-    uint64_t value=r.ts_value;if(timestamp_bits && timestamp_bits<64)value&=(uint64_t(1)<<timestamp_bits)-1;
+    uint64_t value=timestamp_bits?r.ts_value:timing_clock();if(timestamp_bits && timestamp_bits<64)value&=(uint64_t(1)<<timestamp_bits)-1;
     if(r.type==NVN_COUNTER_TYPE_SAMPLES_PASSED){++samples_reports;samples_reported+=samples;}
-    // Without hardware timestamps, ts_value is monotonic host nanoseconds sampled
-    // only after the preceding GPU work has completed. It is not GPU profiling.
+    // Host timestamps are sampled on ordered publication, after the owning fence.
+    // This is a coarse completion observation, not GPU profiling. Sampling here
+    // preserves monotonic order even when slots retire out of report order.
     NVNcounterData result{};result.counter=r.type==NVN_COUNTER_TYPE_SAMPLES_PASSED?samples:0;result.timestamp=uint64_t(double(value)*(timestamp_bits?properties.limits.timestampPeriod:1.0)*12.0/625.0);
     snapshot_invalidate(r.addr,sizeof(result));evguard::EngineRead er(reinterpret_cast<void*>(r.addr),sizeof(result));memcpy(reinterpret_cast<void*>(r.addr),&result,sizeof(result));
 }
@@ -4214,12 +4223,21 @@ void execute(const uint8_t *pc,unsigned depth,uint64_t &budget){
         case OP_RESET_COUNTER:{uint64_t type=payload<uint64_t>(p,n);need(type==NVN_COUNTER_TYPE_SAMPLES_PASSED,"Unsupported pipeline counter reset");state.samples_passed=0;end_occlusion_query();++counter_epoch;state.count_samples=true;++counter_ops[0];break;}   // the open run belongs to the old epoch
         case OP_REPORT_COUNTER:{need(n>=16,"Truncated counter report");uint64_t type,addr;memcpy(&type,p,8);memcpy(&addr,p+8,8);need(addr,"Null counter output");need(type==NVN_COUNTER_TYPE_TIMESTAMP || type==NVN_COUNTER_TYPE_SAMPLES_PASSED,"Unsupported pipeline statistics query");++counter_ops[type==NVN_COUNTER_TYPE_TIMESTAMP?1:2];if(type==NVN_COUNTER_TYPE_SAMPLES_PASSED)samples_report_seen=true;
             if(!timestamp_bits){
-                // Preserve queue ordering and real occlusion results on drivers
-                // with timestampValidBits == 0. Never issue an unsupported query.
-                static bool warned=false;if(!warned){warned=true;xbg_logf("NVN timestamp fallback: synchronized host clock; GPU timing unavailable");}
-                gpu_sync(perf.sync_query);
-                PendingReport host{addr,type,counter_epoch,epochs[counter_epoch].size(),nullptr,VK_NULL_HANDLE,0,timing_clock(),true};
-                write_report(host);break;
+                // No unsupported Vulkan timestamp query, and no fabricated sample counts.
+                static bool warned=false;if(!warned){warned=true;xbg_logf("NVN timestamp fallback: host completion clock; GPU timing unavailable");}
+                if(host_report_sync || ab_off("hostreports")){
+                    ++host_reports_immediate;gpu_sync(perf.sync_query);
+                    PendingReport host{addr,type,counter_epoch,epochs[counter_epoch].size(),nullptr,VK_NULL_HANDLE,0,0,true};
+                    write_report(host);
+                }else{
+                    // A sample report must close the current occlusion run before
+                    // taking its prefix; later draws belong to later reports.
+                    if(type==NVN_COUNTER_TYPE_SAMPLES_PASSED)end_occlusion_query();
+                    Slot &slot=recording_slot();++slot.ops;++perf.ops;
+                    pending_reports.push_back({addr,type,counter_epoch,epochs[counter_epoch].size(),&slot,VK_NULL_HANDLE,0,0,false});
+                    ++host_reports_deferred;
+                }
+                break;
             }
             PendingReport r{addr,type,counter_epoch,epochs[counter_epoch].size(),nullptr,VK_NULL_HANDLE,0,0,false};
             if(type==NVN_COUNTER_TYPE_TIMESTAMP && !heavy_timestamps && !ab_off("timestamps")){
@@ -4294,7 +4312,13 @@ extern "C" int xbg_game_initialize(const xbg_game_config *c,char *error,size_t b
     fold_completion_wait_stats();completion_wait_enabled=completion_wait_default;
     if(const char *mode=getenv("DM_GFX_COMPLETION_WAIT")){if(!strcmp(mode,"0"))completion_wait_enabled=false;else if(!strcmp(mode,"1"))completion_wait_enabled=true;}
     {std::string dir=c->shader_directory?c->shader_directory:"";size_t cut=dir.find_last_of('/');FILE *m=fopen(((cut==std::string::npos?dir:dir.substr(0,cut))+"/gfx-legacy-waitall").c_str(),"rb");if(m){legacy_waitall=fgetc(m)=='1';fclose(m);}}
-    cfg=*c;xbg_logf("NVN completion_wait enabled=%d legacy_waitall=%d",int(completion_wait_enabled),int(legacy_waitall));vkGetPhysicalDeviceProperties(cfg.physical,&properties);vkGetPhysicalDeviceMemoryProperties(cfg.physical,&memories);{char line[512];int at=snprintf(line,sizeof line,"NVN caps memory types");for(uint32_t i=0;i<memories.memoryTypeCount && at<int(sizeof line)-24;i++)at+=snprintf(line+at,sizeof line-at," %u:%#x/h%u",i,unsigned(memories.memoryTypes[i].propertyFlags),memories.memoryTypes[i].heapIndex);xbg_logf("%s",line);}
+    cfg=*c;
+    {std::string dir=cfg.shader_directory;size_t cut=dir.find_last_of('/');
+     FILE *f=fopen(((cut==std::string::npos?dir:dir.substr(0,cut))+"/gfx-host-report-sync").c_str(),"rb");
+     host_report_sync=false;if(f){host_report_sync=fgetc(f)=='1';fclose(f);}
+     host_reports_deferred=host_reports_immediate=0;
+     xbg_logf("NVN host reports synchronous=%d (marker gfx-host-report-sync; A/B hostreports)",int(host_report_sync));}
+    xbg_logf("NVN completion_wait enabled=%d legacy_waitall=%d",int(completion_wait_enabled),int(legacy_waitall));vkGetPhysicalDeviceProperties(cfg.physical,&properties);vkGetPhysicalDeviceMemoryProperties(cfg.physical,&memories);{char line[512];int at=snprintf(line,sizeof line,"NVN caps memory types");for(uint32_t i=0;i<memories.memoryTypeCount && at<int(sizeof line)-24;i++)at+=snprintf(line+at,sizeof line-at," %u:%#x/h%u",i,unsigned(memories.memoryTypes[i].propertyFlags),memories.memoryTypes[i].heapIndex);xbg_logf("%s",line);}
     VkPhysicalDeviceProperties2 pp{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};pp.pNext=&subgroup;vkGetPhysicalDeviceProperties2(cfg.physical,&pp);
     VkPhysicalDeviceFeatures available;vkGetPhysicalDeviceFeatures(cfg.physical,&available);const VkBool32 *want=reinterpret_cast<const VkBool32*>(&cfg.enabled_core),*have=reinterpret_cast<const VkBool32*>(&available);for(size_t i=0;i<sizeof(available)/sizeof(VkBool32);i++)if(want[i]&&!have[i]){if(error&&bytes)snprintf(error,bytes,"Requested enabled feature %zu is unsupported",i);return -1;}
     uint32_t count;vkGetPhysicalDeviceQueueFamilyProperties(cfg.physical,&count,nullptr);std::vector<VkQueueFamilyProperties> queues(count);vkGetPhysicalDeviceQueueFamilyProperties(cfg.physical,&count,queues.data());if(cfg.queue_family>=count || (queues[cfg.queue_family].queueFlags&(VK_QUEUE_GRAPHICS_BIT|VK_QUEUE_COMPUTE_BIT))!=(VK_QUEUE_GRAPHICS_BIT|VK_QUEUE_COMPUTE_BIT)){if(error&&bytes)snprintf(error,bytes,"Graphics+compute queue family required");return -1;}

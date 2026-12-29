@@ -47,3 +47,7 @@ Krótka próba walki w Siedlisku Zła po wyłączeniu A/B i restarcie: kolejne o
 Sprawdzono istniejący gfx-noload=1 z A/B co 20 sekund na tym samym ekranie wyboru postaci, systemowym sterowniku i skali 0.60. Poprawka odroczonych raportów była włączona w obu fazach. Test nvn_cover (14 przypadków) i produkcyjnego analizatora faktów shaderów przeszedł na ARM64. W fazie aktywnej pomijano odczyt starego koloru w 12 przebiegach na klatkę.
 
 Wyłączone: 3 czyste okna po 60 klatek, mediana 10.70 FPS. Włączone: 6 okien, mediana 10.70 FPS. Brak potwierdzonego zysku. Po próbie przywrócono poprzednie znaczniki (brak gfx-noload / gfx-ab-toggle / gfx-ab-target) i uruchomiono ponownie sterownik systemowy. Optymalizacja pozostaje wyłączona, a poprawka raportów pozostaje aktywna. To nie jest twierdzenie o wyniku na innych urządzeniach lub scenach.
+
+## Diagnostyczne pominięcie zapytań widoczności
+
+Na systemowym sterowniku i skali 0.60, na ekranie wyboru postaci, sprawdzono istniejący A/B target occ. Normalne liczenie: 7 czystych okien po 60 klatek, mediana 10.54 FPS. Pominięte zapytania: 5 okien, mediana 10.21 FPS. Zapytania na klatkę 47 → 0; odczyty wyników w tej scenie pozostawały zerowe. Nie potwierdzono poprawy. To diagnostyka kosztu, nie poprawka semantycznie równoważna dla gry, która odczytuje wyniki. Po próbie przywrócono normalne liczenie, usunięto znaczniki A/B i uruchomiono ponownie sterownik systemowy.

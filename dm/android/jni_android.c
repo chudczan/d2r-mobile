@@ -42,7 +42,8 @@ void front_android_boot_failed(int code);
 void dm_sharelog_init(void (*cb)(void));   // dm/host/diag.c
 
 static char g_files[1024], g_ext[1024], g_src[1024], g_runtime[1100];
-static FILE *g_logf;
+static FILE *g_logf, *g_public_log;
+static void mkdirs(const char *p);
 
 #ifdef DM_ANDROID_DEBUG_ENV
 #include "debug_env.h"
@@ -83,15 +84,20 @@ static void *log_pump(void *arg) {
     int fd = (int)(intptr_t)arg; char buf[4096]; size_t have = 0; ssize_t k;
     while ((k = read(fd, buf + have, sizeof buf - 1 - have)) > 0) {
         have += (size_t)k; buf[have] = 0; char *s = buf, *nl;
-        while ((nl = strchr(s, '\n'))) { *nl = 0; __android_log_write(ANDROID_LOG_INFO, "dm", s); if (g_logf) { fputs(s, g_logf); fputc('\n', g_logf); fflush(g_logf); } s = nl + 1; }
+        while ((nl = strchr(s, '\n'))) { *nl = 0; __android_log_write(ANDROID_LOG_INFO, "dm", s); if (g_logf) { fputs(s, g_logf); fputc('\n', g_logf); fflush(g_logf); } if (g_public_log) { fputs(s, g_public_log); fputc('\n', g_public_log); fflush(g_public_log); } s = nl + 1; }
         have = strlen(s); memmove(buf, s, have);
-        if (have == sizeof buf - 1) { __android_log_write(ANDROID_LOG_INFO, "dm", buf); if (g_logf) { fputs(buf, g_logf); fflush(g_logf); } have = 0; }
+        if (have == sizeof buf - 1) { __android_log_write(ANDROID_LOG_INFO, "dm", buf); if (g_logf) { fputs(buf, g_logf); fflush(g_logf); } if (g_public_log) { fputs(buf, g_public_log); fflush(g_public_log); } have = 0; }
     }
     return NULL;
 }
 static void log_init(void) {
     static int initialized; if (initialized) return; initialized = 1;
     char p[1200]; snprintf(p, sizeof p, "%s/boot.log", g_runtime); g_logf = fopen(p, "a");
+    // Keep a readable log beside the player's data, including after native aborts.
+    snprintf(p, sizeof p, "%s/../diagnostics", g_src); mkdirs(p);
+    snprintf(p, sizeof p, "%s/../diagnostics/boot-test.log", g_src);
+    struct stat st; const char *mode = !stat(p, &st) && st.st_size > 8*1024*1024 ? "w" : "a";
+    g_public_log = fopen(p, mode);
     int fds[2]; if (pipe(fds)) return;
     dup2(fds[1], 2); close(fds[1]); setvbuf(stderr, NULL, _IOLBF, 0);
     pthread_t th; if (!pthread_create(&th, NULL, log_pump, (void *)(intptr_t)fds[0])) pthread_detach(th);

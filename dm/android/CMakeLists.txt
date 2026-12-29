@@ -23,6 +23,12 @@ foreach(map "${CMAKE_BINARY_DIR}=build" "${DM_GEN_DIR}=gen" "${CMAKE_ANDROID_NDK
   add_compile_options("-ffile-prefix-map=${map}")
 endforeach()
 add_subdirectory(../third_party/spirv-tools ${CMAKE_CURRENT_BINARY_DIR}/spirv-tools)   # 先于引擎：Adreno 750 载入时内联辅助函数 | before the engine: Adreno 750 helper inlining at load
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+add_subdirectory(../third_party/libadrenotools ${CMAKE_CURRENT_BINARY_DIR}/adrenotools)
+add_library(dm_volk STATIC ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/volk/volk.c)
+target_include_directories(dm_volk PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/volk)
+target_compile_definitions(dm_volk PUBLIC VK_NO_PROTOTYPES VK_USE_PLATFORM_ANDROID_KHR)
+target_link_libraries(dm_volk PUBLIC dl)
 add_subdirectory(../gfx/vulkan ${CMAKE_CURRENT_BINARY_DIR}/vulkan)
 
 set(DM ${CMAKE_CURRENT_SOURCE_DIR}/..)
@@ -77,6 +83,7 @@ set(ANDROID_SRCS
   ${CMAKE_CURRENT_SOURCE_DIR}/front_android.c
   ${CMAKE_CURRENT_SOURCE_DIR}/touch_android.c
   ${CMAKE_CURRENT_SOURCE_DIR}/vulkan_present.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/driver_loader.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/compat/clonefile.c
   ${CMAKE_CURRENT_SOURCE_DIR}/compat/digest.c
   ${CMAKE_CURRENT_SOURCE_DIR}/compat/mach_thread.c
@@ -102,7 +109,7 @@ target_include_directories(dmcore PUBLIC ${DM}/ios/Sources)
 # Same optimization level as the Makefile (-O1 -g); dm_android_compat.h force-included; -fno-strict-aliasing matches the host's habit of reading and writing guest memory under Apple clang's default behaviour
 set(DM_CFLAGS -O1 -g -Wall -Wno-unused-function -fno-strict-aliasing -include ${CMAKE_CURRENT_SOURCE_DIR}/compat/include/dm_android_compat.h)
 target_compile_options(dmcore PUBLIC $<$<COMPILE_LANGUAGE:C>:${DM_CFLAGS} -std=gnu17>)
-target_link_libraries(dmcore PUBLIC dm_vulkan_engine aaudio android log m dl)
+target_link_libraries(dmcore PUBLIC dm_vulkan_engine adrenotools aaudio android log m dl)
 
 # 命令行宿主：main.c 原样 | Command-line host: main.c as is
 add_executable(dmhost ${HOST}/main.c)

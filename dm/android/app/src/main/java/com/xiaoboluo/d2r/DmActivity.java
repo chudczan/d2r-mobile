@@ -92,6 +92,7 @@ public class DmActivity extends Activity implements SurfaceHolder.Callback, Disp
     private boolean started;
     private boolean importing, savesTransferred;
     private boolean libraryLoaded;
+    private DriverSetup driverSetup;
     private boolean resumed;
     private boolean sharingLog;
     private DisplayManager displays;
@@ -330,11 +331,21 @@ public class DmActivity extends Activity implements SurfaceHolder.Callback, Disp
         }
     }
 
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == DriverSetup.PICK_ZIP && driverSetup != null)
+            driverSetup.picked(resultCode == RESULT_OK && data != null ? data.getData() : null);
+    }
+
     private void startHost() {
         if (bootFailure != 0) { showBootFailure(); return; }
         if (started || importing || !resumed || !ensureFileAccess()) return;
         File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
         if (!libraryLoaded && !savesTransferred) { savesTransferred = true; transferSaves(new File(downloads, "S2X/D2R Mobile")); }
+        if (!libraryLoaded) {
+            if (driverSetup == null) driverSetup = new DriverSetup(this, this::startHost);
+            if (!driverSetup.ready()) return;
+        }
         if (!libraryLoaded && !ensureImported(new File(downloads, "S2X/D2R Mobile/android"))) return;
         if (gameFrame.getParent() == null) setContentView(gameFrame);
         if (!libraryLoaded) {

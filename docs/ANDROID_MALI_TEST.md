@@ -25,7 +25,7 @@ Sterownik importuje się z oryginalnego ZIP-a pobranego od jego autora. W testac
 - Kontrola instrukcji ARMv8.0 przeszła.
 - Test układu siedmiu języków, testy zasobów Androida i zgodność wygenerowanej tabeli tekstów przeszły.
 - Natywne testy języków uruchomione przez ADB na T-Mobile T Tablet (Mali-G57 MC2, Android 15) przeszły.
-- Poprawka sterownika systemowego przeszła poprzedni abort i wyświetliła ładowanie; później wystąpił SIGSEGV w obsłudze dotyku (dm_ui_mouse_pump / kod gry). Nie uznajemy tego wariantu za w pełni działający.
-- Zaimportowany FristOneRR 4.0.1 załadował się na tablecie; log potwierdził inną wersję sterownika oraz działające znaczniki czasu GPU. Gra weszła do tworzenia postaci, ale pełna rozgrywka i poprawność 3D wymagają dalszego testu.
+- Poprawka sterownika systemowego przeszła poprzedni abort. Potwierdzono poprawną scenę 3D na ekranie wyboru postaci przy sterowaniu padem. W osobnej próbie dotyku wystąpił SIGSEGV w dm_ui_mouse_pump / kodzie gry; tego błędu nie naprawiono. Pełna rozgrywka jest nadal testowana.
+- Zaimportowany FristOneRR 4.0.1 załadował się na tablecie; log potwierdził inną wersję sterownika i działające znaczniki czasu GPU. Dźwięk, GUI i pad działały, ale scena 3D pozostawała czarna. Próba gfx-native-bc = 0 potwierdziła dekodowanie tekstur przez aplikację i również nie przywróciła 3D. Na tym urządzeniu PanVK pozostaje niezgodną opcją testową; do dalszych prób wybrano sterownik systemowy.
 
 Gałąź pozostaje robocza. Nie ma gwarancji zgodności z innymi sterownikami ani modelami Mali.

@@ -29,3 +29,13 @@ Pełną paczkę android wygeneruj z tej gałęzi i własnych ExeFS/RomFS, a nast
 - Osobna próba dotyku spowodowała SIGSEGV w dm_ui_mouse_pump / kodzie gry. Ten błąd nie został naprawiony; sprawdzona ścieżka używa pada.
 
 Gałąź pozostaje robocza; nie ma gwarancji zgodności z innymi urządzeniami ani sterownikami.
+
+## Odroczone raporty na sterowniku bez timestampów
+
+Kolejka z timestampValidBits=0 może teraz odraczać raporty zegara CPU do zakończenia slotu GPU, zamiast czekać przy każdym raporcie. Publikacja zachowuje kolejność raportów, a rzeczywiste prefiksy zapytań widoczności pozostają zachowane. Zegar hosta jest próbkowany przy publikacji po zakończeniu GPU, więc daje zgrubną obserwację zakończenia, nie czas GPU ani dokładne odstępy między punktami pomiarowymi. Ścieżka sprzętowych timestampów nie zmieniła się.
+
+Ukryty znacznik gfx-host-report-sync=1 przywraca poprzedni konserwatywny wariant. Do kontrolowanego testu w jednej sesji służą istniejące gfx-ab-toggle (okres w sekundach) i gfx-ab-target=hostreports. Usuń te znaczniki po próbie. Nie są to opcje wymagane do zwykłego uruchamiania.
+
+Test host_report_regression.py wyodrębnia rzeczywisty kod raportów i generuje regresję CPU do kompilacji C++17. Na ARM64 tabletu przeszły: oczekiwanie na wcześniejszy raport mimo późniejszego zakończenia slotu, kolejność i monotoniczność publikacji zegara hosta, rzeczywiste sumy zapytań widoczności, zachowanie starej epoki do zakończenia raportów oraz maskowanie i konwersja sprzętowego zegara. Uzupełniają go bramki źródłowe i test kolejności zdarzeń; nie zastępują próby renderowania na GPU.
+
+Na T Tablet / systemowym Vulkan 1.3.278 przeprowadzono A/B co 20 sekund w jednej sesji wyboru postaci, przy skali 0.60. Odrzucono okna mieszające obie fazy i ładowanie. Stary wariant: 3 czyste okna po 60 klatek, mediana 6.06 FPS. Odroczony: 8 okien, mediana 10.71 FPS (około 77% więcej). Liczba przebiegów pozostała 56, a wywołań rysowania około 1075. Dodatkowe synchronizacje raportów spadły z 4 na klatkę do 0, liczba zgłoszeń kolejki z 4 do 1. Po usunięciu znaczników A/B i restarcie użytkownik uruchomił zapisaną postać; w obserwowanej rozgrywce log pokazywał około 11–12 FPS bez dodatkowych synchronizacji. Nie jest to kontrolowany benchmark tej samej sceny rozgrywki przed/po zmianie ani obietnica stałego FPS.

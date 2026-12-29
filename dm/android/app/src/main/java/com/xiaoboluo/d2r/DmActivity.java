@@ -346,7 +346,10 @@ public class DmActivity extends Activity implements SurfaceHolder.Callback, Disp
             if (driverSetup == null) driverSetup = new DriverSetup(this, this::startHost);
             if (!driverSetup.ready()) return;
         }
-        if (!libraryLoaded && !ensureImported(new File(downloads, "S2X/D2R Mobile/android"))) return;
+        // A side-by-side test must not reimport the release app's old overlay.
+        String importFolder = BuildConfig.APPLICATION_ID.equals("pl.chudczan.d2rtest")
+            ? "S2X/D2R Mobile/android-test" : "S2X/D2R Mobile/android";
+        if (!libraryLoaded && !ensureImported(new File(downloads, importFolder))) return;
         if (gameFrame.getParent() == null) setContentView(gameFrame);
         if (!libraryLoaded) {
             // 与 jni_android.c 选运行目录同一条规则：内部目录有主程序就用内部目录，否则用外部私有目录

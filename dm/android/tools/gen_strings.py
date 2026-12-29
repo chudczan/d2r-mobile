@@ -17,9 +17,11 @@ def generate(output):
               "dmNamePickIme", "dmNameTooShort", "dmNameEdge", "dmCancel", "dmConfirm", "dmTcCancel", "dmHudLife", "dmHudMana",
               "dmPauseShareLog", "dmShareLogFile"}
     rows = [r for r in table.rows() if r[0].startswith("dmAndroid") or r[0] in shared]
-    # 葡语用 values-pt（系统 pt-BR / pt-PT 都会落到这一份；项目把 pt 统一映射到原版 ptBR）
-    # Portuguese goes to values-pt (both pt-BR and pt-PT systems fall back to it; the project maps every pt to the original ptBR)
-    for folder, column in (("values", 2), ("values-zh", 1), ("values-pt", 5), ("values-pl", 2)):
+    # Remove only this generator's obsolete outputs on incremental builds.
+    for folder in ('values-zh', 'values-pt'):
+        obsolete = output / folder / 'strings.xml'
+        if obsolete.is_file(): obsolete.unlink()
+    for folder, column in (("values", 2), ("values-pl", 2)):
         lines = ['<?xml version="1.0" encoding="utf-8"?>', '<resources>']
         for row in rows:
             value = escape(table.polish(row[0], row[column]) if folder == "values-pl" else row[column]).replace("\\", "\\\\").replace("'", "\\'").replace('"', '\\"').replace("\n", "\\n")

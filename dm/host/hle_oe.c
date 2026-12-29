@@ -354,8 +354,8 @@ void dm_3d_scale_hot(int hot) { (void)hot; }   // 过热不再直接降档（改
 static _Atomic float g_scale3d_cur = 1.0f;
 float dm_3d_scale_cur(void) { return atomic_load(&g_scale3d_cur); }
 static void scale3d_tick(void) {
-    static float cur = 1.0f; static module_t *main; static int found;
-    if (!found) { found = 1; for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) main = &g_mod[i]; }
+    static float cur = 1.0f; static module_t *main;
+    if (!main) { for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) main = &g_mod[i]; }
     // 配置值每次现取：自定义页换档后下一次就按新比例重建
     // The configured value is fetched every time: after a Custom page level change the next call rebuilds at the new scale
     float want_cfg = s3_cfg();
@@ -365,7 +365,10 @@ static void scale3d_tick(void) {
     if (s3g_on()) { float g = atomic_load(&g_s3g_scale); dyn = g > 0 && g < want_cfg ? g : want_cfg; }   // GPU 时间控制器（DM_3D_SCALE_GPU=1，鸿蒙缺省开）覆盖帧间隔档 | GPU-time controller (DM_3D_SCALE_GPU=1, on by default on HarmonyOS) overrides the frame-interval level
     float want = dm_nvn_ruler_truth() ? 1.0f : dyn;
     if (want == cur || !main || dm_nvn_frame_count() < 30) return;
-    uintptr_t renderer = *(uintptr_t *)(main->base + DA(0x31e0848)); if (!renderer) return;
+    static int diag;
+    if (!diag) { diag = 1; LOG("3D scale request: want=%.2f current=%.2f game_rev=%d renderer_offset=%#llx", want, cur, g_game_rev, (unsigned long long)DA(0x31e0848)); }
+    uintptr_t renderer = *(uintptr_t *)(main->base + DA(0x31e0848));
+    if (!renderer) { static int warned; if (!warned++) LOG("3D scale pending: game renderer is not ready"); return; }
     uint32_t ow = *(uint32_t *)(renderer + 0xee88), oh = *(uint32_t *)(renderer + 0xee8c); if (!ow || !oh) return;
     { extern void mtl_rt_force_full(int) __attribute__((weak)); if (mtl_rt_force_full) mtl_rt_force_full(4); }   // 运行时外推：换比例前后几帧一律全画（主通道换尺寸那帧不能外推） | runtime extrapolation: the few frames before and after a scale change are all drawn in full (the frame where the main pass changes size cannot be extrapolated)
     float *scale = (float *)(renderer + 0x66a4); dm_guest_write_prepare(scale, sizeof *scale); *scale = want;

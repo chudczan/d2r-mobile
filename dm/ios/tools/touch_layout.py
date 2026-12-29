@@ -1248,10 +1248,8 @@ _CUSTOM_LANG_HINT = ''.join('        { "type": "TextBoxWidget", "name": "TouchCu
 # （原版标题页、队伍名等同样按控件指定它）。选项自己说明是选语言，不写「语言」标签字。每项勾选框在前、字在后：文字框比字宽出来的那一截落在两项之间当间隔，
 # 勾选框紧挨着自己的字（字在前时那一截落在字与自己的勾选框之间，勾选框看着像下一项的，真包截图）。
 # 标签控件 TouchCustom_lang_Text 仍在、不写字、盖住两行：宿主拿它定提示那句的横坐标、手柄选中框按它与最后一个勾选框取并框住整行
-_LANG_OPTS = (('Zh', 'zh', 'dmCustomLangZh', 38, 131, 0), ('En', 'en', 'dmCustomLangEnOpt', 330, 196, 0),
-              ('Es', 'es', 'dmCustomLangEsOpt', 670, 213, 0), ('Pl', 'pl', 'dmCustomLangPlOpt', 1040, 250, 0),
-              ('Ru', 'ru', 'dmCustomLangRuOpt', 38, 221, 1), ('Ko', 'ko', 'dmCustomLangKoOpt', 460, 166, 1),
-              ('Pt', 'pt', 'dmCustomLangPtOpt', 900, 290, 1))
+_LANG_OPTS = (('En', 'en', 'dmCustomLangEnOpt', 38, 250, 0),
+              ('Pl', 'pl', 'dmCustomLangPlOpt', 460, 250, 0))
 _LANG_ROW_W = 1385   # 到各行勾选框那一列的右沿（x 1315 + 70）
 def _custom_lang_row():
     y = _CUSTOM_Y[0]

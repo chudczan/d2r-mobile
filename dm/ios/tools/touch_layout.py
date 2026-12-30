@@ -260,14 +260,14 @@ _UPDATE_PAD = (_upd_text('TouchBuild', 3341, 60, 420, 30, (150, 140, 115), 'righ
                + _upd_btn('TouchUpdBig', None, ''))
 def pad_ribbon(s, movies=False):   # 手柄版主菜单左侧按钮栏 = 原版布局。缺省包不播过场（宿主只按时长空播），「电影动画」是个没用的入口，拿掉（同触屏版没有它）；编进过场解码（MOVIE_FFMPEG=1）的包保留原版入口
     if movies:
-        return s
+        return _android_main_menu_exit(s)[0]
     # 「制作人员」上移到它的位置，上下焦点改成「选项 ↔ 制作人员」直连
     # 「制作人员」(Credits) moves up into its place, and up / down focus becomes a direct link 「选项 ↔ 制作人员」(Options ↔ Credits)
     s = _sub1(s, '"rect": { "x": 164, "y": 1175 },', '"rect": { "x": 99999, "y": 99999 },')
     s = _sub1(s, '"rect": { "x": 164, "y": 1325 },', '"rect": { "x": 164, "y": 1175 },')
     s = _sub1(s, '"down": { "name": "Cinematics" }', '"down": { "name": "Credits" }')
     s = _sub1(s, '"up": { "name": "Cinematics" }', '"up": { "name": "Settings" }')
-    return s
+    return _android_main_menu_exit(s)[0]
 def pad_mainmenu(s):   # 手柄版主菜单 = 原版布局原样 + 上面这组控件（加在根 children 末尾） | Controller layout main menu = the original layout as is + the group of widgets above (appended at the end of the root children)
     i = s.rstrip().rfind(']'); assert s.rstrip().endswith('}') and i > 0
     return s[:i].rstrip(' ') + _UPDATE_PAD + '    ' + s[i:]
@@ -1185,7 +1185,7 @@ def _drop_rows(*rows):
 # 视频页的表格整个换成我们的行：分节标题 + 每个开关一行原版勾选框（照「游戏」页「自动拾取金币」那一行的字段）。控件名 TouchCustom_<键>，
 # 宿主 dm_custom.c 读勾没勾、按应用 / 放弃 / 默认处理。勾选框的消息发一条无害的 ClosePanel（同「极乐世界」），游戏不认
 # 「配音」单选（voice：中文配音 / English voice）只在编进过场解码的包里有（MOVIE_FFMPEG=1，与宿主 dm_custom.c 的 DM_MOVIE_FFMPEG 同一个开关）：缺省包的自定义页一行不多
-_CUSTOM_KEYS = (('voice',) if os.environ.get('MOVIE_FFMPEG') == '1' else ()) + ('auto_mana', 'merc_pot', 'drop_light', 'map_mark', 'item_notes', 'icloud', 'pot_pick', 'drop_haptic', 'gem_pick', 'store_btn', 'eco_fps', 'q3d', 'loot_filter', 'auto_buff', 'touch_swap_above', 'cam', 'bright', 'scale3d', 'boss_pct')
+_CUSTOM_KEYS = (('voice',) if os.environ.get('MOVIE_FFMPEG') == '1' else ()) + ('auto_mana', 'merc_pot', 'drop_light', 'map_mark', 'item_notes', 'icloud', 'pot_pick', 'drop_haptic', 'gem_pick', 'store_btn', 'eco_fps', 'q3d', 'loot_filter', 'auto_buff', 'touch_swap_above', 'cam', 'bright', 'scale3d', 'boss_pct', 'handheld')
 # 字在中英表（dm/i18n/ui_text.tsv 的 dmCustom<键名驼峰>），布局写 @键、跟原版语言走（英文版）；行高按中文行数分，英文必须同样行数（不然换语言排版变）
 # The text lives in the Chinese-English string table (dmCustom<key name in camel case> in dm/i18n/ui_text.tsv); layouts write @key and follow the
 # original game's language (English version); row height is assigned by the number of Chinese lines, and English must have the same number of lines
@@ -1226,7 +1226,7 @@ _CUSTOM_Q3D_H = 2 * _CUSTOM_LINE_H
 _LANG_OPT_H = 70     # 每个选项一行高（勾选框 70×70） | one option line (checkbox 70×70)
 _LANG_TOP = 8        # 第一条选项距行顶 | first option line's offset from the row top
 _CUSTOM_LANG_H = _LANG_TOP + 2 * _LANG_OPT_H + 60
-_CUSTOM_ROW_H = [(0 if k in _CUSTOM_HIDDEN else _CUSTOM_LANG_H if k == 'lang' else 3 * _CUSTOM_LINE_H if k in ('cam', 'bright', 'scale3d') else _CUSTOM_Q3D_H if k in ('voice', 'q3d', 'touch_swap_above') else _CUSTOM_LINE_H) for k, _ in _CUSTOM_ALL] + [_CUSTOM_LINE_H] * _CUSTOM_TEST_ROWS
+_CUSTOM_ROW_H = [(0 if k in _CUSTOM_HIDDEN else _CUSTOM_LANG_H if k == 'lang' else 3 * _CUSTOM_LINE_H if k in ('cam', 'bright', 'scale3d') else _CUSTOM_Q3D_H if k in ('voice', 'q3d', 'touch_swap_above', 'handheld') else _CUSTOM_LINE_H) for k, _ in _CUSTOM_ALL] + [_CUSTOM_LINE_H] * _CUSTOM_TEST_ROWS
 _CUSTOM_Y = [_CUSTOM_TITLE_H + sum(_CUSTOM_ROW_H[:i]) for i in range(len(_CUSTOM_ROW_H))]
 _CUSTOM_H = _CUSTOM_TITLE_H + sum(_CUSTOM_ROW_H)
 def _custom_toggle_row(i, key, label):
@@ -1283,6 +1283,7 @@ def _custom_q3d_row(i, setting="q3d"):
             '            "onClickMessage": "PanelManager:ClosePanel:%s" } },\n') % (name, yy, name)
     choices = ((('dmCustomVoiceZh', prefix + '_zh'), ('dmCustomVoiceEn', prefix)) if setting == 'voice' else
                (('dmCustomQ3dSmooth', prefix + '_smooth'), ('dmCustomQ3dQuality', prefix)) if setting == 'q3d' else
+               (('dmCustomHandheldDock', prefix + '_dock'), ('dmCustomHandheldPortable', prefix)) if setting == 'handheld' else
                _CAM_OPTS if setting == 'cam' else
                _BRIGHT_OPTS if setting == 'bright' else
                _SCALE3D_OPTS if setting == 'scale3d' else
@@ -1290,7 +1291,7 @@ def _custom_q3d_row(i, setting="q3d"):
     out = '        { "type": "TextBoxWidget", "name": "%s_Text", "fields": { "rect": { "x": 0, "y": %d, "width": 1000, "height": %d }, "text": "" } },\n' % (prefix, y, len(choices) * h)   # 空字、盖住全部选项（手柄选中框用） | empty, covering all options (for the controller selection frame)
     for k, (key, nm) in enumerate(choices):
         yy = y + k * h
-        out += text(nm + '_Label', yy + 10, 100, key, False) + text(nm + '_Hint', yy + 100, 70, key + 'Hint', True) + box(nm, yy + 15)
+        out += text(nm + '_Label', yy + 10, 100, key, False) + ('' if setting == 'handheld' else text(nm + '_Hint', yy + 100, 70, key + 'Hint', True)) + box(nm, yy + 15)
     return out
 # 「镜头视角」（实验，cam：0 原版 / 1 越肩 / 2 第一人称）：上下三项单选，每项标题下一行说明小字，占三行高。勾选框 TouchCustom_cam（原版）/ _ots / _fp，
 # 宿主 dm_custom.c 让三框互斥（同语言行）、存一个键 cam；TouchCustom_cam_Text 空字、盖住三项，给手柄选中框框整行用（同 3D 画质）
@@ -1324,7 +1325,7 @@ def _custom_page(text):
            '            { "type": "TableWidget", "name": "OptionsTable", "fields": { "columns": [ "$OptionsTableColumn1", "$OptionsTableColumn2" ], "rowHeight": %d }, "children": [\n' % _CUSTOM_TITLE_H
            + title + '            ] },\n'
            + '            { "type": "Widget", "name": "TouchCustomRows", "fields": { "rect": { "x": 0, "y": 0, "width": 1500, "height": %d } }, "children": [\n' % _CUSTOM_H
-           + _custom_lang_row() + ''.join((_custom_q3d_row(i, k) if k in ('voice', 'q3d', 'touch_swap_above', 'cam', 'bright', 'scale3d') else _custom_toggle_row(i, k, l)) for i, (k, l) in enumerate(_CUSTOM_ALL) if i and k not in _CUSTOM_HIDDEN) + _CUSTOM_LANG_HINT
+           + _custom_lang_row() + ''.join((_custom_q3d_row(i, k) if k in ('voice', 'q3d', 'touch_swap_above', 'cam', 'bright', 'scale3d', 'handheld') else _custom_toggle_row(i, k, l)) for i, (k, l) in enumerate(_CUSTOM_ALL) if i and k not in _CUSTOM_HIDDEN) + _CUSTOM_LANG_HINT
            + ''.join('        { "type": "TextBoxWidget", "name": "TouchCustomTest%d_Text", "fields": { "rect": { "x": 0, "y": %d, "width": 1000, "height": %d }, "text": "@KeyBindingTypeCustom", "style": "$StyleSettingsText" } },\n'
                      % (n, _CUSTOM_Y[len(_CUSTOM_ALL) + n], _CUSTOM_LINE_H) for n in range(_CUSTOM_TEST_ROWS)) +
            # 手柄模式的选中框（同符文之语清单 TouchRwSel）：框住十字键选中的那一行，宿主摆（dm_custom.c）；触屏模式一直在屏外（只把 x 挪出去、y 留在内容范围内：滚动区按子控件的范围算内容高度，y 放到 99999 会把可滚范围撑到十万）。和各行在同一个容器里，跟着滚
@@ -1429,6 +1430,34 @@ def _widget_block(s, name):
 # button_blank). The controller layout does not carry over "Repair All" (hold the left stick on the original controller scheme) or the gamble
 # page refresh (the original controller scheme has its own key)
 PAD_VENDOR = {'controller/vendorpanellayouthd.json': ('vendorpanellayouthd.json', [INGAME['controller/vendorpanellayouthd.json'][1][0], INGAME['controller/vendorpanellayouthd.json'][1][1]])}
+
+def _android_main_menu_exit(text):
+    if os.environ.get('DM_OVERLAY_NO_ICLOUD') != '1': return text, 0
+    credits = _widget_block(text, 'Credits')
+    updated = credits.replace('"name": "MotDScrollBar"', '"name": "TouchAndroidExit"')
+    if updated == credits: raise SystemExit('Main menu Credits navigation changed')
+    text = text.replace(credits, updated, 1)
+    ribbon = _widget_block(text, 'Ribbon')
+    at = ribbon.rfind(']')
+    button = {
+        'type': 'ButtonWidget', 'name': 'TouchAndroidExit',
+        'fields': {
+            'rect': {'x': 164, 'y': int(re.search(r'"y"\s*:\s*(\d+)', credits).group(1)) + 150},
+            'filename': 'FrontEnd\\HD\\Final\\FrontEnd_ButtonMed',
+            'textString': '@dmExitGame',
+            'onClickMessage': 'PanelManager:ClosePanel:TouchAndroidQuit',
+            'textColor': '$LightButtonTextColor', 'text/style': '$StyleFEButtonText',
+            'hoveredFrame': 3, 'disabledFrame': 2,
+            'focusIndicatorFilename': 'Controller/HoverImages/FrontEndButtonMed',
+            'focusIndicatorOffset': {'x': -2, 'y': 0}, 'focusIndicatorVisible': True,
+            'navigation': {'up': {'name': 'Credits'}, 'down': {'panelBoundary': True}, 'right': {'panelBoundary': True}}
+        }
+    }
+    head = ribbon[:at].rstrip()
+    replacement = head + ('' if head.endswith((',', '[')) else ',') + '\n' + json.dumps(button) + ',\n' + ribbon[at:]
+    return text.replace(ribbon, replacement, 1), 1
+
+
 def build_ingame(romfs, outdir, spec=None, present=True):   # present=False：不套触屏的摆放变换（给手柄版布局插按钮用） | present=False: do not apply the touch placement transform (used for inserting buttons into the controller layout)
     """局内面板插回原生按钮。返回 ({包内逻辑路径(小写): 本地文件}, 插了几个)。 | Insert native buttons back into the in-game panels. Returns ({logical path in package (lowercase): local file}, number inserted)."""
     repl = {}; total = 0

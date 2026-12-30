@@ -493,3 +493,7 @@ dmAndroidSaveTransferFailed	存档导入 / 导出没完成：%s。原存档没�
 dmAndroidSaveImportPartial	存档导入没完成：%1$s。这些已经加进来了：%2$s，其余存档没动。	Save import did not finish: %1$s. These were already added: %2$s; nothing else changed.	La importación de partidas no terminó: %1$s. Ya se añadieron: %2$s; nada más cambió.		A importação de jogos salvos não terminou: %1$s. Estes já foram adicionados: %2$s; nada mais mudou.	Импорт сохранений не завершён: %1$s. Уже добавлено: %2$s; остальное не изменилось.	저장 파일 가져오기가 끝나지 않았습니다: %1$s. 이미 추가됨: %2$s, 나머지는 그대로입니다.	安卓存档导出 / 导入提示（DmActivity.java）| Android save export / import notice
 dmCustomLangPlOpt	Polski	Polski	Polski	Polski	Polski	Polski	Polski	Polish language selection
 dmCustomLangHintPl	Naciśnij Zastosuj, zamknij aplikację i uruchom ją ponownie	Naciśnij Zastosuj, zamknij aplikację i uruchom ją ponownie	Naciśnij Zastosuj, zamknij aplikację i uruchom ją ponownie	Naciśnij Zastosuj, zamknij aplikację i uruchom ją ponownie	Naciśnij Zastosuj, zamknij aplikację i uruchom ją ponownie	Naciśnij Zastosuj, zamknij aplikację i uruchom ją ponownie	Naciśnij Zastosuj, zamknij aplikację i uruchom ją ponownie	Polish language selection
+dmCustomHandheld	Display mode	Display mode	Display mode	Display mode	Display mode	Display mode	Display mode	Android option
+dmCustomHandheldDock	Dock	Dock	Dock	Dock	Dock	Dock	Dock	Android option
+dmCustomHandheldPortable	Handheld	Handheld	Handheld	Handheld	Handheld	Handheld	Handheld	Android option
+dmExitGame	Exit game	Exit game	Exit game	Exit game	Exit game	Exit game	Exit game	Android option

@@ -82,6 +82,17 @@ public class DmActivity extends Activity implements SurfaceHolder.Callback, Disp
     static native void nativePadMode(int pad);
     static native void nativePadGlyph(int glyph);
 
+    private static native void nativeQuit();
+    private static final java.util.concurrent.atomic.AtomicBoolean exiting = new java.util.concurrent.atomic.AtomicBoolean();
+    public static void exitGame() {
+        DmActivity activity = current.get();
+        if (activity == null || !exiting.compareAndSet(false, true)) return;
+        activity.runOnUiThread(() -> {
+            activity.finishAndRemoveTask();
+            new Thread(() -> nativeQuit(), "dm-exit").start();
+        });
+    }
+
     private static WeakReference<DmActivity> current = new WeakReference<>(null);
     private static volatile int bootFailure;
     private AlertDialog inputDialog;

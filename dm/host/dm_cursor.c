@@ -3120,6 +3120,14 @@ static void sel_keep(const char *cat, const char *act) {
     LOG("选角：确认的是「%s」，原版重排后当前成了「%s」（被选者没排到第一行）→ 已按名字设回第 %lld 行", want, nm ? nm : "", (long long)at);
 }
 void dm_ui_on_uimsg(const char *cat, const char *act, const char *arg) {
+#ifdef __ANDROID__
+    if (!strcmp(cat, "PanelManager") && !strcmp(act, "ClosePanel") && arg &&
+        !strcmp(arg, "TouchAndroidQuit") && atomic_load(&g_fe_ribbon)) {
+        void front_android_request_exit(void);
+        front_android_request_exit();
+        return;
+    }
+#endif
     sel_keep(cat, act);
     // 位置守卫自检的四条路：关面板 / 切页签 / 退出到前端（切后台由前端 dm_ui_lifecycle 报）
     // The four paths of the position guard self-check: closing a panel / switching tabs / exiting to the front end (going to the background is reported by the front end's dm_ui_lifecycle)

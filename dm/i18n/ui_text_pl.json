@@ -128,5 +128,9 @@
   "dmAndroidSaveStashSamePhone": "Kopia pochodzi z tego urządzenia, więc skrytka nie zostanie scalona ponownie, aby uniknąć powielania złota i przedmiotów",
   "dmAndroidSaveImportRejected": "Nie znaleziono zapisów w save-import (osobny folder z Name.d2s dla każdej postaci). Zapisy pozostały bez zmian. Folder przemianowano na %s.",
   "dmAndroidSaveTransferFailed": "Import / eksport zapisów nie został zakończony: %s. Zapisy pozostały bez zmian.",
-  "dmAndroidSaveImportPartial": "Import nie został zakończony: %1$s. Dodano już: %2$s; pozostałe dane bez zmian."
+  "dmAndroidSaveImportPartial": "Import nie został zakończony: %1$s. Dodano już: %2$s; pozostałe dane bez zmian.",
+  "dmCustomHandheld": "Tryb obrazu",
+  "dmCustomHandheldDock": "Dock",
+  "dmCustomHandheldPortable": "Przenośny",
+  "dmExitGame": "Wyjście z gry"
 }

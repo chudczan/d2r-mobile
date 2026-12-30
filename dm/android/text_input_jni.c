@@ -8,7 +8,7 @@
 
 static JavaVM *vm;
 static jclass activity_class;
-static jmethodID show_input, report_failure, share_log, drop_haptic;
+static jmethodID show_input, report_failure, share_log, drop_haptic, exit_game;
 static pthread_mutex_t input_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t input_done = PTHREAD_COND_INITIALIZER;
 static pthread_cond_t work_ready = PTHREAD_COND_INITIALIZER;
@@ -20,6 +20,7 @@ typedef struct input_job {
     jlong id;
     char *strings[4];
     int max_chars, name_rule, numeric_max, failure_code;
+    int quit;
     int share;   // 1 = 分享诊断日志，strings[0] 是 boot.log 路径 | 1 = share diagnostics, strings[0] is the boot.log path
     // 高价值掉落震动的档位（1 重 / 2 中 / 3 轻，dm_drophaptic.c）；0 = 不是震动请求
     // Tier of a valuable-drop vibration (1 heavy / 2 medium / 3 light, dm_drophaptic.c); 0 = not a vibration request
@@ -86,7 +87,9 @@ static void *input_worker(void *unused) {
         pthread_mutex_unlock(&input_lock);
         // 不持锁调用 Java：无 Activity 时 Java 会同步回调取消，持锁会死锁。
         // Never call Java while locked: the no-Activity path cancels synchronously.
-        if (job->share) {
+        if (job->quit) {
+            (*env)->CallStaticVoidMethod(env, activity_class, exit_game);
+        } else if (job->share) {
             jstring path = utf8_string(env, job->strings[0]);
             if (path && !(*env)->ExceptionCheck(env)) (*env)->CallStaticVoidMethod(env, activity_class, share_log, path);
             if (path) (*env)->DeleteLocalRef(env, path);
@@ -142,6 +145,8 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *java_vm, void *reserved) {
         (*env)->ExceptionClear(env);
         __android_log_print(ANDROID_LOG_ERROR, "dm-input", "DmActivity.dropHaptic not found: drop vibration is off");
     }
+    exit_game = (*env)->GetStaticMethodID(env, activity_class, "exitGame", "()V");
+    if (!exit_game) return JNI_ERR;
     vm = java_vm;
     pthread_t worker;
     if (pthread_create(&worker, NULL, input_worker, NULL)) worker_state = -1;
@@ -241,4 +246,21 @@ void front_android_drop_haptic(int tier) {
     if (worker_state > 0) { enqueue(job); job = NULL; }
     pthread_mutex_unlock(&input_lock);
     if (job) free_job(job);
+}
+
+// Hand off to the original pthread stack before calling Java.
+void front_android_request_exit(void) {
+    if (!exit_game) return;
+    input_job *job = calloc(1, sizeof *job);
+    if (!job) return;
+    job->quit = 1;
+    pthread_mutex_lock(&input_lock);
+    if (worker_state >= 0) { enqueue(job); job = NULL; }
+    pthread_mutex_unlock(&input_lock);
+    if (job) free_job(job);
+}
+
+JNIEXPORT void JNICALL Java_com_xiaoboluo_d2r_DmActivity_nativeQuit(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    dm_host_shutdown("Android main menu exit");
 }

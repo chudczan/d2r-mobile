@@ -93,7 +93,7 @@ final class DriverSetup {
             .setMessage(error.getMessage()).setPositiveButton("OK", (d, w) -> { showing = false; ready(); }).show();
     }
     private static boolean safeLibrary(String s) {
-        return s != null && s.matches("[A-Za-z0-9_-][A-Za-z0-9._-]*\\.so");
+        return s != null && s.matches("[A-Za-z0-9_-][A-Za-z0-9._+-]*\\.so");
     }
     private static long copy(InputStream in, OutputStream out, long limit) throws IOException {
         byte[] buffer = new byte[65536]; long count = 0;

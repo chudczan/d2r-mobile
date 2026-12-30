@@ -96,6 +96,19 @@ void pin_update(){
     // keeps the request and applies it again when the cpuset allows, and the next check retries.
     if(changed || pin_drifts<=4 || (r && pin_failures<=4))vlog("NVN pin tid=%d %s mask=%x result=%d errno=%d drifts=%u failures=%u",int(gettid()),want?"pinned":"released",want?pin_mask:0u,r,err,pin_drifts,pin_failures);
 }
+// Private one-shot request: FIRST_FRAME COUNT (1..120). Consumed before arming.
+// This diagnostic has no effect without the file and never changes gameplay settings.
+void arm_startup_cpu_profile(){
+    const size_t cut=shader_path.find_last_of('/');
+    const std::string path=(cut==std::string::npos?shader_path:shader_path.substr(0,cut))+"/gfx-cpu-profile";
+    FILE *f=fopen(path.c_str(),"rb");if(!f)return;
+    unsigned long long first=0;unsigned count=0;char extra=0;
+    const int fields=fscanf(f,"%llu %u %c",&first,&count,&extra);fclose(f);
+    if(std::remove(path.c_str())){vlog("NVN CPU_TIMING request not consumed; not armed");return;}
+    const int result=fields==2 && first>0 && first<=1000000 && count>0 && count<=120
+        ?xbg_game_profile_cpu(uint64_t(first),count):-1;
+    vlog("NVN CPU_TIMING startup-request first=%llu count=%u result=%d consumed=1",first,count,result);
+}
 void log_message(void*,const char *text){vlog("%s",text);}
 [[noreturn]] void fatal(void*,const char *text){vlog("%s",text);__android_log_print(ANDROID_LOG_FATAL,"dm","%s",text);abort();}
 void destroy_present_semaphores(){for(auto s:finished)if(s)vkDestroySemaphore(device,s,nullptr);finished.clear();}
@@ -379,5 +392,5 @@ extern "C" int dm_android_vk_initialize(const char *path,char *error,size_t byte
         if((r=vkCreateSemaphore(device,&sc,nullptr,&overlap_acquired)))return fail("Acquire semaphore",r);if((r=vkCreateFence(device,&fc,nullptr,&overlap_fence)))return fail("Present fence",r);}
     vlog("Present overlap=%d (marker gfx-present-overlap)",int(overlap));
     shader_path=path;dm_vk_config config{};config.size=sizeof(config);config.game.size=sizeof(config.game);config.game.physical=physical;config.game.device=device;config.game.queue=queue;config.game.queue_family=family;config.game.enabled_core=features.features;config.game.enabled_shader_draw_parameters=draw.shaderDrawParameters;config.game.fence_timeout_ns=10000000000ull;config.game.shader_directory=shader_path.c_str();config.game.present=present;config.game.log=log_message;config.game.fatal=fatal;config.sampler_mirror_clamp_to_edge=mirror;config.has_window=has_window;config.display_hz=0; // Query actual display refresh in frontend; do not guess 60 Hz.
-    int status=dm_vk_initialize(&config,error,bytes);if(!status)ready=true;else cleanup_initialization();return status;
+    int status=dm_vk_initialize(&config,error,bytes);if(!status){ready=true;arm_startup_cpu_profile();}else cleanup_initialization();return status;
 }

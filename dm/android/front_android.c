@@ -231,6 +231,19 @@ void front_android_view_rect(int win_w, int win_h, int out[4]) {
 // Game output resolution: pinned by DM_GAME_RES; with true fullscreen the screen aspect (the cap at startup, the current value afterwards, see the file
 // header); otherwise the old rule: with a known screen size, widen at the same height to the screen aspect (the same rule as Mac true full screen and iOS,
 // width <= 4096, aligned to 8), otherwise the original 16:9.
+// The game's UI height is floored at 720. On narrow full-screen surfaces,
+// width must therefore reach 1280 so its 16:9 HUD fits without being clipped.
+// Retain the screen aspect; wide phones and letterboxed mode keep their sizes.
+static uint64_t handheld_game_res(double aspect, int full) {
+    if (!isfinite(aspect) || aspect <= 0 || (aspect <= 16.0 / 9 + 0.01 && !full))
+        return 720ull << 32 | 1280;
+    unsigned height = 720;
+    if (full && aspect < 16.0 / 9) height = (unsigned)ceil(1280.0 / aspect);
+    unsigned width = (unsigned)(llround(height * aspect / 8) * 8);
+    if (width > 4096) width = 4096;
+    return (uint64_t)height << 32 | width;
+}
+
 uint64_t front_game_res(int docked) {
     unsigned w, h; const char *e = getenv("DM_GAME_RES");
     if (e && sscanf(e, "%ux%u", &w, &h) == 2) return docked ? (uint64_t)h << 32 | w : (uint64_t)(h * 4 / 5) << 32 | (w * 4 / 5 + 3) / 4 * 4;
@@ -266,9 +279,7 @@ uint64_t front_game_res(int docked) {
     }
     // 掌机档 720：真全屏按屏幕比例，宽屏同高度放宽，其余原版 16:9
     // Handheld profile 720: the screen aspect under true fullscreen, widened at the same height on wide screens, otherwise the original 16:9
-    if (a <= 16.0 / 9 + 0.01 && !atomic_load(&g_full)) return 720ull << 32 | 1280;
-    unsigned bw = (unsigned)(llround(720.0 * a / 8) * 8); if (bw > 4096) bw = 4096;
-    return 720ull << 32 | bw;
+    return handheld_game_res(a, atomic_load(&g_full));
 }
 
 // 文本输入框：App 用 text_input_jni.c 的强实现弹系统输入框；命令行无窗口，返回 -1。

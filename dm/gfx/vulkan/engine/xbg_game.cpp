@@ -257,7 +257,7 @@ std::atomic<int> timing_any{0};bool tls_gate=true,img_fast=true;
 // the Android app sets to 1). Otherwise they are decoded on upload to RGBA8 / R16 / RG16 / RGBA16F (bcdec): 4-8x the bytes
 // in memory and in every texture fetch. Adreno 730 samples all of BC1-7. Exception kept: the iOS ASTC pack copies ASTC
 // blocks into the game's BC arrays, which needs a decoded destination.
-bool bc_astc=false;uint64_t astc_created=0,astc_expanded=0,astc_rejected=0,astc_blocks=0,astc_ns=0;int64_t astc_bytes_live=0;
+bool bc_astc=false;uint64_t astc_created=0,astc_expanded=0,astc_rejected=0,astc_blocks=0,astc_ns=0;int64_t astc_bytes_live=0,astc_extended_live=0;
 bool native_bc=false;uint64_t native_bc_images=0,decoded_bc_images=0;int64_t image_bytes_live=0,bc_image_bytes_live=0,bc_data_bytes_live=0;   // live image memory (driver sizes) and BC payload
 bool no_mutable_images=true;uint64_t mutable_upgrades=0;unsigned mutable_test=0; // mutable_test (marker gfx-mutable-test = N): force the upgrade on every Nth color image when first sampled (test)
 struct Image;
@@ -1029,7 +1029,7 @@ void perf_frame(){
     xbg_logf("NVN PERF quad_rewrites=%llu warp_rewrites=%llu ldc_folds=%llu temps_forwarded=%llu nan_minmax=%llu dispatch_guards=%llu",(unsigned long long)quad_rewrites.load(std::memory_order_relaxed),(unsigned long long)warp_rewrites.load(std::memory_order_relaxed),(unsigned long long)ldc_folds.load(std::memory_order_relaxed),(unsigned long long)temps_forwarded.load(std::memory_order_relaxed),(unsigned long long)nan_minmax_swaps.load(std::memory_order_relaxed),(unsigned long long)dispatch_guards.load(std::memory_order_relaxed));
     xbg_logf("NVN PERF snapfront front_hits=%.1f map_hits=%.1f invalidations=%.1f erased=%.1f",snap_front_hits/f,snap_map_hits/f,snap_invalidations/f,snap_invalidated/f);xbg_logf("NVN PERF textures bc_native=%llu bc_decoded=%llu live_images=%.1fMB bc_images=%.1fMB bc_payload=%.1fMB",(unsigned long long)native_bc_images,(unsigned long long)decoded_bc_images,image_bytes_live/1048576.0,bc_image_bytes_live/1048576.0,bc_data_bytes_live/1048576.0);snap_front_hits=snap_map_hits=snap_invalidations=snap_invalidated=0;
     if(bright::enabled){xbg_logf("NVN PERF bright applied=%.2f k=%.2f",bright::applied/f,bright::last_k);bright::applied=0;}
-    if(bc_astc){xbg_logf("NVN PERF bc_astc created=%llu expanded=%llu rejected=%llu live_mb=%.1f blocks=%.0f convert_ms=%.2f",(unsigned long long)astc_created,(unsigned long long)astc_expanded,(unsigned long long)astc_rejected,astc_bytes_live/1048576.0,astc_blocks/f,astc_ns/1e6/f);astc_blocks=astc_ns=0;}
+    if(bc_astc){xbg_logf("NVN PERF bc_astc created=%llu expanded=%llu rejected=%llu live_mb=%.1f blocks=%.0f convert_ms=%.2f extended_live=%lld",(unsigned long long)astc_created,(unsigned long long)astc_expanded,(unsigned long long)astc_rejected,astc_bytes_live/1048576.0,astc_blocks/f,astc_ns/1e6/f,(long long)astc_extended_live);astc_blocks=astc_ns=0;}
     if(tex_dirty){xbg_logf("NVN PERF texdirty tracked=%.1f checks=%.1f changed=%.1f",tex_dirty_tracked/f,tex_dirty_checks/f,tex_dirty_changed/f);tex_dirty_tracked=tex_dirty_checks=tex_dirty_changed=0;}
     if(vcache::enabled){xbg_logf("NVN PERF vcache hits=%.1f (%.2fMB) fills=%.1f (%.2fMB) refills=%.2f volatile=%llu untracked=%llu flushes=%llu entries=%zu arena=%.1fMB pools=%d",vcache::hits/f,vcache::hit_bytes/1048576.0/f,vcache::fills/f,vcache::fill_bytes/1048576.0/f,vcache::refills/f,(unsigned long long)vcache::volatiles,(unsigned long long)vcache::untracked,(unsigned long long)vcache::flushes,vcache::live(),vcache::arena_bytes()/1048576.0,[]{int live=0,used=0;uint64_t adds=0;if(nvn_dirty_slot_stats)nvn_dirty_slot_stats(&live,&used,&adds);return used;}());vcache::hits=vcache::hit_bytes=vcache::fills=vcache::fill_bytes=vcache::refills=0;}
     {static uint64_t pm=0,pe=0;xbg_logf("NVN PERF pipelines_new=%llu evicted=%llu warm_hits=%llu created=%llu create_ms=%.1f create_max_ms=%.1f warm_built=%llu warm_failed=%llu warm_ms=%.0f async_skips=%llu async_built=%llu warm_stale=%llu",(unsigned long long)(pipeline_counts.misses-pm),(unsigned long long)(pipeline_counts.evictions-pe),(unsigned long long)warm::hits,(unsigned long long)warm::creates,warm::create_ns/1e6,warm::create_max_ns/1e6,(unsigned long long)warm::built.load(),(unsigned long long)warm::failed.load(),warm::build_ns.load()/1e6,(unsigned long long)warm::async_skips.exchange(0),(unsigned long long)warm::async_built.load(),(unsigned long long)warm::stale.load());warm::hits=warm::creates=warm::create_ns=warm::create_max_ns=0;pm=pipeline_counts.misses;pe=pipeline_counts.evictions;}
@@ -1409,7 +1409,7 @@ void capability_report(){
 }
 struct Image {
     tex_t source{}; uint64_t provenance_epoch=0,provenance_writer=0;unsigned provenance_write_site=0; VkImage image{};VkDeviceMemory memory{};VkFormat fmt{};VkImageLayout layout=VK_IMAGE_LAYOUT_UNDEFINED;
-    VkImageAspectFlags aspects{};VkImageUsageFlags usage{};uint32_t width{},height{},depth=1,levels{},layers{},bpp{};VkSampleCountFlagBits samples=VK_SAMPLE_COUNT_1_BIT;bool uploaded=false,gpu_written=false,decoded=false,astc=false,mutable_format=false;VkImageCreateInfo create{}; // create: as created (no pNext), for upgrade_mutable
+    VkImageAspectFlags aspects{};VkImageUsageFlags usage{};uint32_t width{},height{},depth=1,levels{},layers{},bpp{};VkSampleCountFlagBits samples=VK_SAMPLE_COUNT_1_BIT;bool uploaded=false,gpu_written=false,decoded=false,astc=false,astc_extended=false,mutable_format=false;VkImageCreateInfo create{}; // create: as created (no pNext), for upgrade_mutable
     uint64_t cpu_hash=0,checked_submission=UINT64_MAX,last_write=0;uint32_t stable_checks=0;int64_t mem_bytes=0,bc_bytes=0,bc_data=0;
     // 最近一次经 get_image 取用时的 slot_serial：等于当前值，说明这次提交里已有命令用过它（gfx-upload-prologue 据此判断能否提前上传）。
     // slot_serial at the last get_image of this image: equal to the current value means a command of this submission already used it
@@ -1417,7 +1417,7 @@ struct Image {
     uint64_t slot_use=0;
     uint64_t dirty_stamp=0,dirty_seen=0;   // tex_dirty: the tracker stamp of the checked content (0: not tracked yet) and the tracker generation last checked
     std::map<std::array<uint32_t,8>,VkImageView> views;std::vector<std::vector<uint64_t>> fb_keys; // fb_keys: persistent framebuffers using these views
-    ~Image(){if(astc)astc_bytes_live-=mem_bytes;image_bytes_live-=mem_bytes;bc_image_bytes_live-=bc_bytes;bc_data_bytes_live-=bc_data;forget_framebuffers(*this);for(auto &v:views)vkDestroyImageView(cfg.device,v.second,nullptr);if(image)vkDestroyImage(cfg.device,image,nullptr);if(memory)vkFreeMemory(cfg.device,memory,nullptr);}
+    ~Image(){if(astc_extended)--astc_extended_live;if(astc)astc_bytes_live-=mem_bytes;image_bytes_live-=mem_bytes;bc_image_bytes_live-=bc_bytes;bc_data_bytes_live-=bc_data;forget_framebuffers(*this);for(auto &v:views)vkDestroyImageView(cfg.device,v.second,nullptr);if(image)vkDestroyImage(cfg.device,image,nullptr);if(memory)vkFreeMemory(cfg.device,memory,nullptr);}
     void transition(VkCommandBuffer cmd,VkImageLayout next){
         VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};b.oldLayout=layout;b.newLayout=next;b.image=image;b.srcQueueFamilyIndex=b.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
         b.subresourceRange={aspects,0,levels,0,layers};b.srcAccessMask=layout==VK_IMAGE_LAYOUT_UNDEFINED?0:VK_ACCESS_MEMORY_WRITE_BIT|VK_ACCESS_MEMORY_READ_BIT;b.dstAccessMask=VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;
@@ -1870,13 +1870,14 @@ Image &get_image_slow(const tex_t *t,bool upload){CPU_SCOPE(Image);
         if(im.astc){
             // Every block of every mip must qualify. Ineligible alpha/BC1 modes
             // retain the original decoder; never silently degrade a normal map.
-            bool safe=true;const unsigned kind=xbg_astc_kind(t->d.format);int bw,bh;const int bpb=nvn_fmt_bpb(t->d.format,&bw,&bh);
+            bool safe=true,legacy=true;const unsigned kind=xbg_astc_kind(t->d.format);int bw,bh;const int bpb=nvn_fmt_bpb(t->d.format,&bw,&bh);
             for(uint32_t level=0;level<im.levels && safe;level++){
                 uint32_t w=std::max(1u,im.width>>level),h=std::max(1u,im.height>>level),bx=(w+3)/4,by=(h+3)/4;
                 up_blocks.resize(size_t(bx)*by*bpb);need(nvn_deswizzle(&t->d,level,0,t->mem,up_blocks.data(),size_t(bx)*bpb)==0,"ASTC quality scan deswizzle failed");
-                for(size_t block=0;block<size_t(bx)*by;block++)if(!xbg_astc_block_safe(kind,up_blocks.data()+block*bpb)){safe=false;break;}
+                for(size_t block=0;block<size_t(bx)*by;block++){const uint8_t *bytes=up_blocks.data()+block*bpb;if(!xbg_astc_block_safe(kind,bytes)){safe=false;break;}if(legacy && !xbg_astc_block_legacy_safe(kind,bytes))legacy=false;}
             }
             if(!safe){++astc_rejected;expand_astc(im,false);}
+            else if(im.astc_extended!=!legacy){im.astc_extended=!legacy;astc_extended_live+=im.astc_extended?1:-1;}
         }
         UpScratch &linear=up_linear;linear.reset();std::vector<VkBufferImageCopy> copies;
         // Choose the differential state for this image and pre-compute its sub-resource layout. | 为这张图挑出差分状态并预先算好子资源布局。
@@ -2983,6 +2984,7 @@ void expand_astc(Image &im,bool preserve){
     }
     c.finish();VkImage old_image=im.image;VkDeviceMemory old_memory=im.memory;std::vector<VkImageView> old_views;for(auto &v:im.views)old_views.push_back(v.second);im.views.clear();std::vector<VkFramebuffer> old_fbs;forget_framebuffers(im,&old_fbs);
     retire_handle([old_image,old_memory,old_views,old_fbs]{for(auto f:old_fbs)vkDestroyFramebuffer(cfg.device,f,nullptr);for(auto v:old_views)vkDestroyImageView(cfg.device,v,nullptr);vkDestroyImage(cfg.device,old_image,nullptr);vkFreeMemory(cfg.device,old_memory,nullptr);});
+    if(im.astc_extended){--astc_extended_live;im.astc_extended=false;}
     astc_bytes_live-=im.mem_bytes;image_bytes_live+=int64_t(r.size)-im.mem_bytes;bc_image_bytes_live+=int64_t(r.size)-im.bc_bytes;
     im.mem_bytes=im.bc_bytes=int64_t(r.size);im.image=image;im.memory=memory;im.create=ci;im.usage=ci.usage;im.fmt=decoded;im.bpp=info.bytes_per_pixel;im.astc=false;im.layout=layout;
     ++memo_epoch;img_cache.clear();last_pass_reset();++astc_expanded;
@@ -4457,7 +4459,7 @@ extern "C" int xbg_game_initialize(const xbg_game_config *c,char *error,size_t b
      const bool rewrites_fault=xbg_adreno_rewrites_fault(properties.vendorID,properties.deviceName,properties.deviceID);
      if(rewrites_fault)xbg_logf("NVN Adreno 720 / 740-799 (device \"%s\" id=%#x): the quad-derivative and warp32 rewrites default off; a marker file still turns either on",properties.deviceName,properties.deviceID);
      auto sw=[&](const char *marker,const char *env){FILE *q=fopen((base+marker).c_str(),"rb");const bool present=q!=nullptr;int c=-1;if(q){c=fgetc(q);fclose(q);}return xbg_adreno_rewrite_option(present,c,getenv(env),rewrites_fault);};
-     {FILE *q=fopen((base+"/gfx-bc-astc").c_str(),"rb");bc_astc=q && fgetc(q)=='1';if(q)fclose(q);astc_created=astc_expanded=astc_rejected=astc_blocks=astc_ns=0;astc_bytes_live=0;xbg_logf("NVN quality-gated BC to ASTC=%d (marker gfx-bc-astc)",int(bc_astc));}
+     {FILE *q=fopen((base+"/gfx-bc-astc").c_str(),"rb");bc_astc=q && fgetc(q)=='1';if(q)fclose(q);astc_created=astc_expanded=astc_rejected=astc_blocks=astc_ns=0;astc_bytes_live=astc_extended_live=0;xbg_logf("NVN quality-gated BC to ASTC=%d (marker gfx-bc-astc)",int(bc_astc));}
      {FILE *q=fopen((base+"/gfx-split-pass").c_str(),"rb");xbg_split_pass::enabled=q && fgetc(q)=='1';if(q)fclose(q);xbg_split_pass::full(0);xbg_split_pass::fragment_draw=xbg_split_pass::storage_draw=false;xbg_split_pass::light=xbg_split_pass::settled=xbg_split_pass::vertex_fallback=xbg_split_pass::storage_fallback=xbg_split_pass::passes=0;xbg_logf("NVN split attachment/fragment synchronization=%d (marker gfx-split-pass)",int(xbg_split_pass::enabled));}
      {FILE *q=fopen((base+"/gfx-load-clear").c_str(),"rb");load_clear_enabled=q && fgetc(q)=='1';if(q)fclose(q);xbg_logf("NVN full attachment clears use loadOp CLEAR=%d (marker gfx-load-clear)",int(load_clear_enabled));}
      quad_derivatives=sw("/gfx-quad-derivatives","DM_GFX_QUAD_DERIVATIVES");

@@ -658,6 +658,20 @@ static void fit_rgb_2b(const uint8_t pix[16][4], uint8_t out_e0[3], uint8_t out_
 
 // ---------- Format transcoders ----------
 
+// BC1 RGB three-colour blocks can include opaque black. If their used colours
+// lie on a representable black-to-colour line, avoid partition/mask fitting.
+static bool bc1_black_line(const uint8_t *b,uint8_t endpoint[3],uint8_t w[16]){
+    uint8_t pal[4][3]{};unpack_565(b[0]|unsigned(b[1])<<8,pal[0]);unpack_565(b[2]|unsigned(b[3])<<8,pal[1]);
+    for(int c=0;c<3;c++)pal[2][c]=(pal[0][c]+pal[1][c])/2;
+    for(int c=0;c<3;c++)endpoint[c]=0;
+    for(unsigned i=0;i<16;i++){unsigned code=(b[4+i/4]>>(2*(i%4)))&3;for(int c=0;c<3;c++)endpoint[c]=std::max(endpoint[c],pal[code][c]);}
+    static constexpr unsigned weights[8]={0,9,18,27,37,46,55,64};
+    for(unsigned i=0;i<16;i++){unsigned code=(b[4+i/4]>>(2*(i%4)))&3,best=999,best_w=0;
+        for(unsigned j=0;j<8;j++){unsigned error=0;for(int c=0;c<3;c++){unsigned pred=(endpoint[c]*weights[j]+32)>>6;error=std::max(error,unsigned(std::abs(int(pred)-int(pal[code][c]))));}if(error<best){best=error;best_w=j;}}
+        if(best>1)return false;w[i]=uint8_t(best_w);
+    }return true;
+}
+
 static void transcode_bc1_block(const uint8_t *blk, uint8_t out[16], bool opaque) {
     uint16_t c0 = (uint16_t)blk[0] | ((uint16_t)blk[1] << 8);
     uint16_t c1 = (uint16_t)blk[2] | ((uint16_t)blk[3] << 8);
@@ -719,6 +733,33 @@ static void transcode_bc1_block(const uint8_t *blk, uint8_t out[16], bool opaque
         }
         emit_1p_cem8(out, 0x051u, 0, true, rgb0, rgb1, w);
         return;
+    }
+
+    // A single colour plus black/transparent has an exact 8-bit endpoint
+    // representation for every mask. Prefer it over the 7-bit partition path.
+    uint32_t colours=0;for(int i=0;i<16;i++){unsigned code=(idx>>(i*2))&3u;if(code!=3)colours|=1u<<code;}
+    if(colours==1 || colours==2 || colours==4){
+        uint8_t col[3];for(int c=0;c<3;c++)col[c]=colours==1?rgb0[c]:colours==2?rgb1[c]:uint8_t((rgb0[c]+rgb1[c])/2);
+        uint8_t e0[4]={0,0,0,uint8_t(opaque?255:0)},e1[4]={col[0],col[1],col[2],255},w[16];
+        for(int i=0;i<16;i++)w[i]=((idx>>(i*2))&3u)==3?0:3;
+        emit_1p_cem12_2b(out,e0,e1,w);return;
+    }
+
+    if(!opaque && c0==0){
+        // Independent ternary RGB and binary alpha: dual-plane 4x4 QUANT_3
+        // uses 52 weight bits, leaving 57 endpoint bits (8 x 7-bit values).
+        BitBuf128 b;b.write(0,11,0x451u);b.write(11,2,0);b.write(13,4,12);
+        int p=17;for(int c=0;c<3;c++){b.write(p,7,0);p+=7;b.write(p,7,rgb1[c]>>1);p+=7;}
+        b.write(p,7,0);p+=7;b.write(p,7,127);b.write(74,2,3);
+        static constexpr uint8_t map[4]={0,2,1,0};uint8_t w[32];
+        for(unsigned i=0;i<16;i++){unsigned code=(idx>>(2*i))&3;w[2*i]=map[code];w[2*i+1]=code==3?0:2;}
+        b.finish_weights(pack_trits_u64(w,32));b.store(out);return;
+    }
+
+    if(opaque){
+        uint8_t zero[3]={},endpoint[3],w[16];
+        if(c0==0){static constexpr uint8_t map[4]={0,2,1,0};for(unsigned i=0;i<16;i++)w[i]=map[(idx>>(2*i))&3];emit_1p_cem8(out,0x051u,0,true,zero,rgb1,w);return;}
+        if(bc1_black_line(blk,endpoint,w)){emit_1p_cem8(out,0x053u,3,false,zero,endpoint,w);return;}
     }
 
     // Has some code==3 pixels and some color pixels
@@ -870,76 +911,10 @@ static inline void transcode_color_with_alpha(const uint8_t *cblk, const uint8_t
         return;
     }
 
-    if (same_c || c0 == c1) {
-        // Constant RGB, varying alpha: 1-plane 3-bit weights (mode 0x053 CEM 12 range 20) yields 8 alpha levels.
-        uint8_t r, g, b;
-        if (c0 == c1 || first_c == 0u) { r = rgb0[0]; g = rgb0[1]; b = rgb0[2]; }
-        else if (first_c == 1u) { r = rgb1[0]; g = rgb1[1]; b = rgb1[2]; }
-        else if (first_c == 2u) { r = (uint8_t)((2u * rgb0[0] + rgb1[0]) / 3u); g = (uint8_t)((2u * rgb0[1] + rgb1[1]) / 3u); b = (uint8_t)((2u * rgb0[2] + rgb1[2]) / 3u); }
-        else { r = (uint8_t)((rgb0[0] + 2u * rgb1[0]) / 3u); g = (uint8_t)((rgb0[1] + 2u * rgb1[1]) / 3u); b = (uint8_t)((rgb0[2] + 2u * rgb1[2]) / 3u); }
-        uint8_t e0[4] = {r, g, b, min_a};
-        uint8_t e1[4] = {r, g, b, max_a};
-        uint8_t w3[16];
-        uint32_t span = (uint32_t)(max_a - min_a);
-        for (int i = 0; i < 16; i++) {
-            w3[i] = (uint8_t)(((uint32_t)(alpha[i] - min_a) * 7u + (span >> 1)) / span);
-        }
-        emit_1p_cem12_3b_r20(out, e0, e1, w3);
-        return;
-    }
+    uint8_t w_a[16];const unsigned span=max_a-min_a;
+    for(int i=0;i<16;i++)w_a[i]=uint8_t(((alpha[i]-min_a)*3u+span/2)/span);
+    emit_2p_cem12_r14(out,rgb0,rgb1,min_a,max_a,w_rgb,w_a);
 
-    uint8_t w_a[16];
-    uint32_t span = (uint32_t)(max_a - min_a);
-    for (int i = 0; i < 16; i++) {
-        uint32_t d = (uint32_t)(alpha[i] - min_a);
-        w_a[i] = (uint8_t)((d * 3u + (span >> 1)) / span);
-    }
-
-    int rgb_span = std::abs((int)rgb1[0] - (int)rgb0[0]) +
-                   std::abs((int)rgb1[1] - (int)rgb0[1]) +
-                   std::abs((int)rgb1[2] - (int)rgb0[2]);
-    if (rgb_span <= 48 && (int)span >= 64) {
-        uint8_t pix[16][4];
-        uint8_t pal_rgb[4][3] = {
-            {rgb0[0], rgb0[1], rgb0[2]},
-            {rgb1[0], rgb1[1], rgb1[2]},
-            {(uint8_t)((2u * rgb0[0] + rgb1[0]) / 3u), (uint8_t)((2u * rgb0[1] + rgb1[1]) / 3u), (uint8_t)((2u * rgb0[2] + rgb1[2]) / 3u)},
-            {(uint8_t)((rgb0[0] + 2u * rgb1[0]) / 3u), (uint8_t)((rgb0[1] + 2u * rgb1[1]) / 3u), (uint8_t)((rgb0[2] + 2u * rgb1[2]) / 3u)},
-        };
-        for (int i = 0; i < 16; i++) {
-            uint32_t code = (idx >> (i * 2)) & 3u;
-            pix[i][0] = pal_rgb[code][0];
-            pix[i][1] = pal_rgb[code][1];
-            pix[i][2] = pal_rgb[code][2];
-            pix[i][3] = alpha[i];
-        }
-        uint8_t e0_1p[4], e1_1p[4], w_1p[16];
-        float sse_1p = 0.0f;
-        fit_1p_3b_weights(pix, true, e0_1p, e1_1p, w_1p, &sse_1p);
-
-        static constexpr int kW2[4] = {0, 21, 43, 64};
-        uint8_t qrgb0[3] = {g_q48[rgb0[0]].unq, g_q48[rgb0[1]].unq, g_q48[rgb0[2]].unq};
-        uint8_t qrgb1[3] = {g_q48[rgb1[0]].unq, g_q48[rgb1[1]].unq, g_q48[rgb1[2]].unq};
-        uint8_t qa0 = g_q48[min_a].unq, qa1 = g_q48[max_a].unq;
-        float sse_2p = 0.0f;
-        for (int i = 0; i < 16; i++) {
-            int wr = kW2[w_rgb[i]], wa = kW2[w_a[i]];
-            for (int c = 0; c < 3; c++) {
-                int pred = ((int)qrgb0[c] * (64 - wr) + (int)qrgb1[c] * wr + 32) >> 6;
-                float d = (float)pix[i][c] - (float)pred;
-                sse_2p += d * d;
-            }
-            int preda = ((int)qa0 * (64 - wa) + (int)qa1 * wa + 32) >> 6;
-            float da = (float)pix[i][3] - (float)preda;
-            sse_2p += da * da;
-        }
-        if (sse_1p < sse_2p) {
-            emit_1p_cem12_3b_r20(out, e0_1p, e1_1p, w_1p);
-            return;
-        }
-    }
-
-    emit_2p_cem12_r14(out, rgb0, rgb1, min_a, max_a, w_rgb, w_a);
 }
 
 static void transcode_bc2_block(const uint8_t *blk, uint8_t out[16]) {
@@ -979,6 +954,38 @@ static void transcode_bc3_block(const uint8_t *blk, uint8_t out[16]) {
 
 
 } // namespace
+
+// Conservative per-block admission. A whole texture must pass at every mip.
+extern "C" bool vka_bc_astc_block_safe(uint8_t kind,const uint8_t *b){
+    if(kind==1 || kind==2){
+        unsigned c0=b[0]|unsigned(b[1])<<8,c1=b[2]|unsigned(b[3])<<8;if(c0>c1)return true;
+        unsigned colours=0,mask=0;for(unsigned i=0;i<16;i++){unsigned c=(b[4+i/4]>>(2*(i%4)))&3;if(c==3)mask|=1u<<i;else colours|=1u<<c;}
+        if(!mask || !colours || colours==1 || colours==2 || colours==4)return true;
+        if(kind==2 && c0==0)return true;
+        if(kind==1){uint8_t endpoint[3],weights[16];if(c0==0 || bc1_black_line(b,endpoint,weights))return true;}
+        ensure_tables();return g_mask_to_part2[mask]!=0xffff;
+    }
+    if(kind!=3 && kind!=4)return false;
+    uint8_t alpha[16];
+    if(kind==3){for(unsigned i=0;i<16;i++)alpha[i]=((b[i/2]>>(4*(i%2)))&15)*17;}
+    else{unsigned a[8]={b[0],b[1]};uint64_t bits=0;for(unsigned i=0;i<6;i++)bits|=uint64_t(b[2+i])<<(i*8);
+        if(a[0]>a[1])for(unsigned i=2;i<8;i++)a[i]=((8-i)*a[0]+(i-1)*a[1])/7;
+        else{for(unsigned i=2;i<6;i++)a[i]=((6-i)*a[0]+(i-1)*a[1])/5;a[6]=0;a[7]=255;}
+        for(unsigned i=0;i<16;i++)alpha[i]=a[(bits>>(i*3))&7];}
+    unsigned lo=alpha[0],hi=lo;for(auto a:alpha){lo=std::min(lo,unsigned(a));hi=std::max(hi,unsigned(a));}
+    if(lo==hi)return true;
+    ensure_tables();static constexpr unsigned weights[4]={0,21,43,64};
+    // Reserve one 8-bit level for hardware interpolation/BC reference rounding:
+    // predicted RGB and alpha must be exactly representable here.
+    for(unsigned a:alpha){unsigned w=weights[((a-lo)*3+(hi-lo)/2)/(hi-lo)];
+        unsigned pred=(g_q48[lo].unq*(64-w)+g_q48[hi].unq*w+32)>>6;if(pred!=a)return false;}
+    uint8_t rgb[2][3];unpack_565(b[8]|unsigned(b[9])<<8,rgb[0]);unpack_565(b[10]|unsigned(b[11])<<8,rgb[1]);
+    static constexpr unsigned remap[4]={0,3,1,2};
+    for(unsigned i=0;i<16;i++){unsigned code=(b[12+i/4]>>(2*(i%4)))&3,w=weights[remap[code]];
+        for(unsigned c=0;c<3;c++){unsigned x=rgb[0][c],y=rgb[1][c];unsigned ref=code==0?x:code==1?y:code==2?(2*x+y)/3:(x+2*y)/3;
+            unsigned pred=(g_q48[x].unq*(64-w)+g_q48[y].unq*w+32)>>6;if(pred!=ref)return false;}}
+    return true;
+}
 
 extern "C" void vka_bc_transcode_astc_rows(uint8_t bc_dec, const uint8_t *src, size_t src_pitch, uint8_t *dst,
                                            uint32_t width, uint32_t height, uint32_t y0_blk, uint32_t y1_blk) {

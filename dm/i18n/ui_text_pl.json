@@ -132,5 +132,6 @@
   "dmCustomHandheld": "Tryb obrazu",
   "dmCustomHandheldDock": "Dock",
   "dmCustomHandheldPortable": "Przenośny",
-  "dmExitGame": "Wyjście z gry"
+  "dmExitGame": "Wyjście z gry",
+  "dmCustomFpsHud": "Licznik FPS"
 }

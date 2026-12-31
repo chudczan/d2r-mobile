@@ -244,3 +244,12 @@ DM_3D_SCALE_FLOOR=0.60
 ```
 
 Synchronization stays enabled. The file cannot override synchronization, frame overlap or any other setting. The parser regression is `dm/android/tests/test_debug_env.c`; build and run it independently from the game.
+
+
+## FPS counter
+
+The last row of Options → Custom (Polish: Opcje → Własne → Licznik FPS) controls a small green top-center counter. Apply changes to show or hide it without restarting; Cancel retains the applied value and Defaults prepares the off state. The persistent key is `fps_hud` in `sw_custom.txt`, default off. The tested tablet has it enabled.
+
+This is the Android counterpart of Harmony's FPS label: the delta of `mtl_present_count()` divided by actual monotonic elapsed time, refreshed once per second. It measures the game's presentation throughput, not the Android UI refresh rate. The shared presentation counter is atomic; the JNI setting accessor only reads the applied atomic setting and never triggers lazy settings initialization from the UI thread. The view takes no controller focus or touch input and respects the top display cutout. Sampling stops on pause/destruction and establishes a new baseline on resume.
+
+`FpsSampleTest.java` runs with a JDK alone alongside `FpsSample.java`; it covers delayed callbacks, zero frames, hiding/re-enabling, counter/clock resets and pause/resume. `test_fps_custom_row.py` checks the native key/default order against the generated menu for both voice configurations. Regenerate and verify the matching RomFS overlay when adding this menu row; APK-only upgrades retain the overlay-contract mismatch protection.

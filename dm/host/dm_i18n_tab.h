@@ -499,4 +499,5 @@ static const struct { const char *k, *zh, *en, *es, *mx, *pt, *ru, *ko, *pl; } k
     { "dmCustomHandheldDock", "Dock", "Dock", "Dock", "Dock", "Dock", "Dock", "Dock", "Dock" },
     { "dmCustomHandheldPortable", "Handheld", "Handheld", "Handheld", "Handheld", "Handheld", "Handheld", "Handheld", "Przenośny" },
     { "dmExitGame", "Exit game", "Exit game", "Exit game", "Exit game", "Exit game", "Exit game", "Exit game", "Wyjście z gry" },
+    { "dmCustomFpsHud", "显示帧率", "FPS counter", "FPS counter", "FPS counter", "FPS counter", "FPS counter", "FPS counter", "Licznik FPS" },
 };

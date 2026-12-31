@@ -379,6 +379,11 @@ JNIEXPORT jint JNICALL Java_com_xiaoboluo_d2r_DmActivity_nativeStart(JNIEnv *env
     return rc ? -1 : n;
 }
 
+// Same presented-frame source as Harmony's presentCount(). -1 means hidden.
+uint64_t mtl_present_count(void);int dm_fps_hud_enabled(void);
+JNIEXPORT jlong JNICALL Java_com_xiaoboluo_d2r_DmActivity_nativeFpsSnapshot(JNIEnv *env,jclass cls){
+    (void)env;(void)cls;return dm_fps_hud_enabled()?(jlong)mtl_present_count():-1;
+}
 static ANativeWindow *g_win;
 // 越肩镜头的体感转向（dm/host/dm_cam.c、CamSensor.java）：开哪种传感器（0 = 不开），以及每次转动的弧度（正 = 往画面右边转）
 // Sensor steering of the over-the-shoulder camera (dm/host/dm_cam.c, CamSensor.java): which sensor to listen to (0 = none), and each turn in radians

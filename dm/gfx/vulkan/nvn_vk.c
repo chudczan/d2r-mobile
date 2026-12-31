@@ -11,7 +11,7 @@
 #include <time.h>
 #define VLOG(...) LOG("[vk] " __VA_ARGS__)
 static int g_ready,g_in_sub,g_npool;
-static uint64_t g_present_n;
+static _Atomic uint64_t g_present_n; // UI telemetry reads concurrently with presentation.
 static dm_vk_config g_config;
 // 公用宿主登记翻译耗时读数；Vulkan 尚未输出 Metal 专用的交替测量报表。
 // Shared host registers translation timing readers; Vulkan does not emit Metal's alternating-measurement report.
@@ -83,7 +83,7 @@ uint64_t mtl_present(const tex_t *t,double period,const int crop[4]){g_present_p
 void mtl_present_wait(uint64_t ticket){if(ticket>g_present_n)die("Unknown present ticket");}
 void mtl_present_flush(void){mtl_drain();}
 double mtl_presented_time(uint64_t n){return n && n<=g_present_n && g_present_n-n<1024?g_present_at[n%1024]:0;}
-uint64_t mtl_present_count(void){return g_present_n;}
+uint64_t mtl_present_count(void){return atomic_load_explicit(&g_present_n,memory_order_relaxed);}
 int mtl_has_window(void){return g_config.has_window?g_config.has_window(g_config.game.userdata):0;}
 double front_display_refresh(char *name, size_t n);
 double mtl_display_refresh(void) { double hz = front_display_refresh(NULL, 0); return hz > 0 ? hz : g_config.display_hz; }

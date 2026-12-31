@@ -497,3 +497,4 @@ dmCustomHandheld	Display mode	Display mode	Display mode	Display mode	Display mod
 dmCustomHandheldDock	Dock	Dock	Dock	Dock	Dock	Dock	Dock	Android option
 dmCustomHandheldPortable	Handheld	Handheld	Handheld	Handheld	Handheld	Handheld	Handheld	Android option
 dmExitGame	Exit game	Exit game	Exit game	Exit game	Exit game	Exit game	Exit game	Android option
+dmCustomFpsHud	显示帧率	FPS counter	FPS counter	FPS counter	FPS counter	FPS counter	FPS counter	Android option

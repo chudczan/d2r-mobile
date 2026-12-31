@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 project(dm_vulkan LANGUAGES C CXX)
 set(E ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 add_library(dm_vulkan_engine STATIC
- ${E}/xbg_game.cpp ${E}/xbg_shader_key.c ${E}/xbg_command_clone.c
+ ${E}/xbg_game.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/valhall_bc_astc/vka_bc_astc.cpp ${E}/xbg_shader_key.c ${E}/xbg_command_clone.c
  ${E}/xbg_draw_plan.c ${E}/xbg_vertex.c ${E}/xbg_quad.c ${E}/xbg_stages.cpp
  ${E}/xbg_clear.cpp ${E}/xbg_blit.cpp ${E}/xbg_texture.c ${E}/xbg_depth.c
  ${E}/xbg_framebuffer.c ${E}/xbg_vulkan.cpp ${E}/xbg_nvn.cpp ${E}/xbg_sampler.cpp ${E}/xbg_spirv_quad.cpp ${E}/xbg_spirv_warp.cpp ${E}/xbg_spirv_ldc.cpp ${E}/xbg_spirv_temps.cpp ${E}/xbg_spirv_raster.cpp ${E}/xbg_spirv_dispatch.cpp)

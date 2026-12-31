@@ -16,6 +16,11 @@ int xbg_texture_clear_slice(uint32_t width,uint32_t height,uint32_t layers,uint3
     int32_t x,int32_t y,int32_t z,int32_t w,int32_t h,int32_t depth,uint32_t slice,VkRect2D *rect,uint32_t *layer);
 int xbg_clear_requires_preserve(uint32_t levels,uint32_t layers,uint32_t width,uint32_t height,
     const VkRect2D *rect,uint32_t partial_mask,uint32_t aspects,uint32_t written_aspects);
+/* Replace only the explicitly cleared aspect's LOAD by CLEAR for a full render
+ * area. All other attachment state stays intact. Failure leaves input unchanged. */
+int xbg_clear_load_plan(uint32_t width,uint32_t height,uint32_t target_width,uint32_t target_height,const VkRect2D *rect,
+    uint32_t count,VkAttachmentDescription *attachments,const VkSubpassDescription *subpass,
+    const VkClearAttachment *clear,uint32_t *index);
 #ifdef __cplusplus
 }
 #endif

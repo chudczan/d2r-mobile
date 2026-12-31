@@ -57,3 +57,21 @@ extern "C" int xbg_texture_clear_slice(uint32_t width,uint32_t height,uint32_t l
 extern "C" int xbg_clear_requires_preserve(uint32_t levels,uint32_t layers,uint32_t w,uint32_t h,const VkRect2D *r,uint32_t partial,uint32_t aspects,uint32_t written){
     return !r || partial || levels>1 || layers>1 || r->offset.x || r->offset.y || r->extent.width!=w || r->extent.height!=h || aspects!=written;
 }
+
+extern "C" int xbg_clear_load_plan(uint32_t w,uint32_t h,uint32_t tw,uint32_t th,const VkRect2D *r,
+    uint32_t n,VkAttachmentDescription *a,const VkSubpassDescription *s,
+    const VkClearAttachment *c,uint32_t *index){
+    if(!w || !h || w!=tw || h!=th || !r || !a || !s || !c || !index || !n || n>9 ||
+       r->offset.x || r->offset.y || r->extent.width!=w || r->extent.height!=h)return 0;
+    uint32_t i=VK_ATTACHMENT_UNUSED;const auto mask=c->aspectMask;
+    if(mask==VK_IMAGE_ASPECT_COLOR_BIT){
+        if(!s->pColorAttachments || c->colorAttachment>=s->colorAttachmentCount)return 0;
+        i=s->pColorAttachments[c->colorAttachment].attachment;
+    }else if(mask && !(mask&~(VK_IMAGE_ASPECT_DEPTH_BIT|VK_IMAGE_ASPECT_STENCIL_BIT))){
+        if(!s->pDepthStencilAttachment)return 0;i=s->pDepthStencilAttachment->attachment;
+    }else return 0;
+    if(i==VK_ATTACHMENT_UNUSED || i>=n)return 0;
+    if(mask&(VK_IMAGE_ASPECT_COLOR_BIT|VK_IMAGE_ASPECT_DEPTH_BIT))a[i].loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR;
+    if(mask&VK_IMAGE_ASPECT_STENCIL_BIT)a[i].stencilLoadOp=VK_ATTACHMENT_LOAD_OP_CLEAR;
+    *index=i;return 1;
+}

@@ -11,6 +11,7 @@ extern "C" int xbg_completion_wait_selftest(char *report,size_t bytes);
 #include "xbg_draw_timing.h"
 #include "xbg_provenance.h"
 #include "xbg_pipeline_key.h"
+#include "xbg_split_pass.h"
 #include "xbg_vulkan.h"
 #include "xbg_depth.h"
 #include "xbg_sampler.h"
@@ -743,8 +744,13 @@ void begin_occlusion_query(VkCommandBuffer cmd,VkQueryPool pool,uint32_t index){
     need(!open_occlusion.cmd,"Nested occlusion query");
     vkCmdBeginQuery(cmd,pool,index,VK_QUERY_CONTROL_PRECISE_BIT);open_occlusion={cmd,pool,index};++occlusion_queries_started;
 }
-void end_open_pass(){if(open_pass.cmd){end_occlusion_query();vkCmdEndRenderPass(open_pass.cmd);if(open_pass.depth_attached && !open_pass.depth_used){++depth_idle_passes;pass_prof_depth_idle(open_pass.cmd);}pass_prof_end(open_pass.cmd);open_pass=OpenPass{};++pass_end_by[cur_op<64?cur_op:63];}}
-void full_barrier(VkCommandBuffer cmd){VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER};b.srcAccessMask=VK_ACCESS_MEMORY_WRITE_BIT;b.dstAccessMask=VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,0,1,&b,0,nullptr,0,nullptr);barrier_seq=write_seq;++barrier_by[cur_op<64?cur_op:63];}
+void end_open_pass(){if(open_pass.cmd){end_occlusion_query();vkCmdEndRenderPass(open_pass.cmd);if(open_pass.depth_attached && !open_pass.depth_used){++depth_idle_passes;pass_prof_depth_idle(open_pass.cmd);}pass_prof_end(open_pass.cmd);open_pass=OpenPass{};if(xbg_split_pass::enabled)xbg_split_pass::debt=true;++pass_end_by[cur_op<64?cur_op:63];}}
+void full_barrier(VkCommandBuffer cmd){if(xbg_split_pass::enabled && xbg_split_pass::debt)++xbg_split_pass::settled;xbg_split_pass::full(write_seq);VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER};b.srcAccessMask=VK_ACCESS_MEMORY_WRITE_BIT;b.dstAccessMask=VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,0,1,&b,0,nullptr,0,nullptr);barrier_seq=write_seq;++barrier_by[cur_op<64?cur_op:63];}
+void fragment_barrier(VkCommandBuffer cmd){
+    const auto b=xbg_split_pass::light_memory();
+    vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT,xbg_split_pass::fragment_stages,0,1,&b,0,nullptr,0,nullptr);
+    xbg_split_pass::visible=write_seq;xbg_split_pass::debt=true;++xbg_split_pass::light;
+}
 struct PerfCounts{size_t pipelines,layouts,samplers,passes,images,host_segments,host_bytes;};
 PerfCounts perf_counts();
 struct Perf {
@@ -907,7 +913,7 @@ Slot &recording_slot(){
             }
         }
         // Order against work of earlier submissions on this queue.
-        {VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER};b.srcAccessMask=VK_ACCESS_MEMORY_WRITE_BIT;b.dstAccessMask=VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;vkCmdPipelineBarrier(s.cmd,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,0,1,&b,0,nullptr,0,nullptr);barrier_seq=write_seq;}
+        {VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER};b.srcAccessMask=VK_ACCESS_MEMORY_WRITE_BIT;b.dstAccessMask=VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;vkCmdPipelineBarrier(s.cmd,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,0,1,&b,0,nullptr,0,nullptr);barrier_seq=write_seq;xbg_split_pass::full(write_seq);}
         for(auto q:s.occlusion_pools)vkCmdResetQueryPool(s.cmd,q,0,256);
         for(auto q:s.timestamp_pools)vkCmdResetQueryPool(s.cmd,q,0,64);
     }
@@ -1000,6 +1006,7 @@ void perf_frame(){
     uint64_t now=timing_clock();if(!perf.window_start){perf.window_start=now;perf.frames=0;return;}
     if(++perf.frames<60)return;
     double wall=double(now-perf.window_start)/1e6,f=double(perf.frames);
+    if(xbg_split_pass::enabled){xbg_logf("NVN PERF split_pass light=%.1f settled=%.1f vertex_fallback=%.1f storage_fallback=%.1f passes=%.1f",xbg_split_pass::light/f,xbg_split_pass::settled/f,xbg_split_pass::vertex_fallback/f,xbg_split_pass::storage_fallback/f,xbg_split_pass::passes/f);xbg_split_pass::light=xbg_split_pass::settled=xbg_split_pass::vertex_fallback=xbg_split_pass::storage_fallback=xbg_split_pass::passes=0;}
     if(poolreset::enabled){xbg_logf("NVN PERF poolreset queued=%.2f waits=%.2f wait_ms=%.3f",poolreset::queued/f,poolreset::waits/f,poolreset::wait_ns/1e6/f);poolreset::queued=poolreset::waits=poolreset::wait_ns=0;}
     const double tf=perf_timed_frames?double(perf_timed_frames):1.0;   // parts and descriptor timers come from the timed frames only
     xbg_logf("NVN PERF v=1 sync=%d frames=%llu wall_ms=%.1f fps=%.2f submit_cpu_ms=%.2f present_cpu_ms=%.2f gpu_ms=%.2f gpu_samples=%llu submits=%.2f waits=%.2f sync_wb=%llu sync_rb=%llu sync_q=%llu ops=%.1f folded=%.1f passes=%.1f draws=%.1f dispatches=%.1f why=w%llu/p%llu/a%llu(%llu,%llu,%llu,%llu,%llu,%llu|%llu,%llu,%llu,%llu)/c%llu/f%llu/s%llu views=%llu snap_hit=%llu snap_miss=%llu snap_mb=%.1f arena_peak_mb=%.1f pipelines=%zu layouts=%zu samplers=%zu passes=%zu images=%zu host_segments=%zu host_mb=%.1f",
@@ -1472,8 +1479,12 @@ template<class F> void for_images_overlapping(uint64_t address,uint64_t bytes,F 
 // needs a layout change.
 void prepare_read(Image &im,VkCommandBuffer cmd){
     bool in_open=open_pass.cmd && std::find(open_pass.images.begin(),open_pass.images.end(),&im)!=open_pass.images.end();
-    if(im.layout!=VK_IMAGE_LAYOUT_GENERAL || im.last_write>barrier_seq || in_open){
-        end_open_pass();if(im.layout!=VK_IMAGE_LAYOUT_GENERAL)im.transition(cmd,VK_IMAGE_LAYOUT_GENERAL);full_barrier(cmd);
+    const bool light=xbg_split_pass::enabled && xbg_split_pass::fragment_draw && xbg_split_pass::attachments_only;
+    const uint64_t visible=light?std::max(barrier_seq,xbg_split_pass::visible):barrier_seq;
+    if(im.layout!=VK_IMAGE_LAYOUT_GENERAL || im.last_write>visible || in_open){
+        end_open_pass();
+        if(im.layout!=VK_IMAGE_LAYOUT_GENERAL){im.transition(cmd,VK_IMAGE_LAYOUT_GENERAL);full_barrier(cmd);}
+        else if(light)fragment_barrier(cmd);else full_barrier(cmd);
     }
 }
 void prepare_attachment(Image &im,VkCommandBuffer cmd){
@@ -3331,6 +3342,7 @@ bool create_pass(Pass &p,Commands &c,int clear_color=-1,bool clear_depth=false,b
     }
     p.color_slots=colors.size();VkSubpassDescription sub{};sub.pipelineBindPoint=VK_PIPELINE_BIND_POINT_GRAPHICS;sub.colorAttachmentCount=colors.size();sub.pColorAttachments=colors.data();sub.pDepthStencilAttachment=depth.attachment!=VK_ATTACHMENT_UNUSED?&depth:nullptr;
     VkSubpassDependency dep[2]{};dep[0]={VK_SUBPASS_EXTERNAL,0,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT,VK_ACCESS_MEMORY_WRITE_BIT,VK_ACCESS_COLOR_ATTACHMENT_READ_BIT|VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT|VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT|VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,0};dep[1]={0,VK_SUBPASS_EXTERNAL,VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT|VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT,0};
+    xbg_split_pass::dependencies(dep);
     VkRenderPassCreateInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};rp.attachmentCount=descriptions.size();rp.pAttachments=descriptions.data();rp.subpassCount=1;rp.pSubpasses=&sub;rp.dependencyCount=2;rp.pDependencies=dep;
     {XbgPipelineKey key;bool valid=xbg_renderpass_key(key,rp);
         if(valid && key.valid){static std::vector<uint32_t> words;words.assign(key.words,key.words+key.count);auto it=render_pass_cache.find(words);
@@ -3395,7 +3407,7 @@ void pass_prof_draw(VkCommandBuffer cmd){Slot &s=slots[slot_index];if(!s.prof ||
 int pass_prof_compute_begin(VkCommandBuffer cmd,const p_dispatch &p){int index=pass_prof_reserve(cmd);if(index<0)return index;
     auto &r=slots[slot_index].prof_recs[index];r.compute=true;r.first=state.shader[5]->key;r.last=r.first;r.x=uint32_t(p.x);r.y=uint32_t(p.y);r.z=uint32_t(p.z);return index;
 }
-void begin_pass(Pass &p,Commands &c,const VkClearAttachment *initial_clear=nullptr){pass_prof_begin(p,c.command);VkRenderPassBeginInfo b{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};b.renderPass=p.pass;b.framebuffer=p.framebuffer;b.renderArea.extent={p.width,p.height};VkClearValue values[9]{};
+void begin_pass(Pass &p,Commands &c,const VkClearAttachment *initial_clear=nullptr){if(xbg_split_pass::enabled)++xbg_split_pass::passes;pass_prof_begin(p,c.command);VkRenderPassBeginInfo b{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};b.renderPass=p.pass;b.framebuffer=p.framebuffer;b.renderArea.extent={p.width,p.height};VkClearValue values[9]{};
     if(initial_clear && p.pass_clear){need(p.clear_index<p.images.size() && p.images.size()<=9,"Invalid load clear attachment");values[p.clear_index]=initial_clear->clearValue;b.renderPass=p.pass_clear;b.clearValueCount=uint32_t(p.images.size());b.pClearValues=values;++load_clear_count;}
     vkCmdBeginRenderPass(c.command,&b,VK_SUBPASS_CONTENTS_INLINE);}
 void capture_pass(Pass &pass){
@@ -3548,7 +3560,27 @@ void draw(int prim,int first,int count,const p_draw_idx *indexed,uint32_t instan
         // First real UI shift under true fullscreen: one line, so the player's log shows the "UI anchored at 16:9" path engaged (no shift = the host did not register or this pass was not recognised).
         static bool once;if(!once && (ui_vs!=1 || g_ui_moff!=0)){once=true;xbg_logf("真全屏：界面下移 y=%.3f 高 %.3f 视口放大 %.3f",ui_uy,uh,ui_vs);}
     }
-    Commands c(true);Descriptors &d=acquire_descriptors();descriptors(d,c,false);Pass p;create_pass(p,c);
+    Commands c(true);
+    if(xbg_split_pass::enabled){
+        bool vertex_images=false,storage=false;
+        for(unsigned st=0;st<5;st++)if(state.shader[st]){
+            const Shader &sh=*state.shader[st];if(!sh.storage_writes.empty())storage=true;
+            for(const auto &b:sh.bindings){
+                if(st!=4 && (b.source==XBG_SOURCE_TEXTURE || b.source==XBG_SOURCE_IMAGE))vertex_images=true;
+                if(b.type==VK_DESCRIPTOR_TYPE_STORAGE_IMAGE || b.type==VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER)storage=true;
+            }
+        }
+        xbg_split_pass::fragment_draw=!vertex_images && !storage;
+        xbg_split_pass::storage_draw=storage;
+        if(vertex_images || storage || !xbg_split_pass::attachments_only){
+            end_open_pass();
+            if(xbg_split_pass::debt || !xbg_split_pass::attachments_only){
+                if(vertex_images)++xbg_split_pass::vertex_fallback;if(storage)++xbg_split_pass::storage_fallback;
+                full_barrier(c.command);
+            }
+        }
+    }
+    Descriptors &d=acquire_descriptors();descriptors(d,c,false);Pass p;create_pass(p,c);
     static std::vector<VkVertexInputAttributeDescription> attributes;attributes.clear();VkVertexInputBindingDescription binding_slots[16];uint32_t binding_used=0;
     int zero_binding=-1;
     for(size_t input=0;input<state.shader[0]->inputs.size();input++){
@@ -3653,6 +3685,7 @@ void draw(int prim,int first,int count,const p_draw_idx *indexed,uint32_t instan
         vkCmdBindVertexBuffers(c.command,b.first,1,&b.second->buffer,&off);if(b.first<16){bc.vb[b.first]=b.second->buffer;bc.vbo[b.first]=off;}}
     pass_prof_draw(c.command);
     if(indexed){if(bc.ib!=ib->buffer || bc.ibo!=ib->offset || bc.it!=index_type){vkCmdBindIndexBuffer(c.command,ib->buffer,ib->offset,index_type);bc.ib=ib->buffer;bc.ibo=ib->offset;bc.it=index_type;}else ++binds_skipped;vkCmdDrawIndexed(c.command,count,indexed->instances,0,indexed->base_vertex,indexed->base_instance);}else vkCmdDraw(c.command,count,instances,first,first_instance);
+    if(xbg_split_pass::enabled && xbg_split_pass::storage_draw)xbg_split_pass::attachments_only=false;
     if(!occlusion_batch_enabled)end_occlusion_query();c.finish();++perf.draws;++pass_prof_draws;pass_prof_verts+=uint64_t(uint32_t(count))*instances;
     if(d.needs_writeback() || capture.active){unsigned saved=cur_op;cur_op=62;end_open_pass();full_barrier(c.command);cur_op=saved;VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};barrier.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;barrier.dstAccessMask=VK_ACCESS_HOST_READ_BIT;vkCmdPipelineBarrier(c.command,VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT,VK_PIPELINE_STAGE_HOST_BIT,0,1,&barrier,0,nullptr,0,nullptr);}
     {DRAW_SCOPE(Writeback);if(capture.active){if(d.needs_writeback())gpu_sync(perf.sync_writeback);d.writeback();}else d.defer_writeback();}stats.draws.fetch_add(1,std::memory_order_relaxed);   // diagnostics only: a seq_cst add (LDADDAL) waits for every earlier store, ~2.7% of the render thread
@@ -4216,7 +4249,12 @@ void execute(const uint8_t *pc,unsigned depth,uint64_t &budget){
         // Commands ends the open pass and records a full barrier. The explicit barrier and finish() recorded the same barrier
         // twice more with no command between them (3 per game barrier, ~130 per D2R fight frame), which Vulkan treats as one.
         // A/B target barrier3 records all three again.
-        case OP_BARRIER:{Commands c;if(ab_off("barrier3")){VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER};b.srcAccessMask=VK_ACCESS_MEMORY_WRITE_BIT;b.dstAccessMask=VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;vkCmdPipelineBarrier(c.command,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,0,1,&b,0,nullptr,0,nullptr);c.finish();}break;}
+        case OP_BARRIER:{
+            uint32_t bits=0;if(n>=sizeof bits)memcpy(&bits,p,sizeof bits);
+            if(xbg_split_pass::enabled && xbg_split_pass::attachments_only && xbg_split_pass::fragment_order(bits)){
+                Slot &slot=recording_slot();++slot.ops;++perf.ops;end_open_pass();fragment_barrier(slot.cmd);break;
+            }
+            Commands c;if(ab_off("barrier3")){VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER};b.srcAccessMask=VK_ACCESS_MEMORY_WRITE_BIT;b.dstAccessMask=VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;vkCmdPipelineBarrier(c.command,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,0,1,&b,0,nullptr,0,nullptr);c.finish();}break;}
         case OP_SET_TEX_POOL:{auto a=payload<p_set_pool>(p,n);need(a.pool,"Null texture pool");state.texture_pool=*a.pool;break;}
         case OP_SET_SAMP_POOL:{auto a=payload<p_set_pool>(p,n);need(a.pool,"Null sampler pool");state.sampler_pool=*a.pool;break;}
         case OP_COPY_B2T:copy_texture_buffer(payload<p_copy_b2t>(p,n),false);break;
@@ -4357,6 +4395,7 @@ extern "C" int xbg_game_initialize(const xbg_game_config *c,char *error,size_t b
      const bool rewrites_fault=xbg_adreno_rewrites_fault(properties.vendorID,properties.deviceName,properties.deviceID);
      if(rewrites_fault)xbg_logf("NVN Adreno 720 / 740-799 (device \"%s\" id=%#x): the quad-derivative and warp32 rewrites default off; a marker file still turns either on",properties.deviceName,properties.deviceID);
      auto sw=[&](const char *marker,const char *env){FILE *q=fopen((base+marker).c_str(),"rb");const bool present=q!=nullptr;int c=-1;if(q){c=fgetc(q);fclose(q);}return xbg_adreno_rewrite_option(present,c,getenv(env),rewrites_fault);};
+     {FILE *q=fopen((base+"/gfx-split-pass").c_str(),"rb");xbg_split_pass::enabled=q && fgetc(q)=='1';if(q)fclose(q);xbg_split_pass::full(0);xbg_split_pass::fragment_draw=xbg_split_pass::storage_draw=false;xbg_split_pass::light=xbg_split_pass::settled=xbg_split_pass::vertex_fallback=xbg_split_pass::storage_fallback=xbg_split_pass::passes=0;xbg_logf("NVN split attachment/fragment synchronization=%d (marker gfx-split-pass)",int(xbg_split_pass::enabled));}
      {FILE *q=fopen((base+"/gfx-load-clear").c_str(),"rb");load_clear_enabled=q && fgetc(q)=='1';if(q)fclose(q);xbg_logf("NVN full attachment clears use loadOp CLEAR=%d (marker gfx-load-clear)",int(load_clear_enabled));}
      quad_derivatives=sw("/gfx-quad-derivatives","DM_GFX_QUAD_DERIVATIVES");
      {bool pretend=false;FILE *q=fopen((base+"/gfx-no-fragment-subgroups").c_str(),"rb");if(q){pretend=fgetc(q)!='0';fclose(q);}else if(const char *e=getenv("DM_GFX_NO_FRAGMENT_SUBGROUPS"))pretend=atoi(e)!=0;
